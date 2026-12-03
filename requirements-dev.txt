@@ -1,0 +1,7 @@
+marimo
+numpy
+scipy
+matplotlib
+nashpy
+playwright
+uv
