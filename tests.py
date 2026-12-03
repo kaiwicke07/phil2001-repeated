@@ -83,9 +83,61 @@ def model_checks():
     return ok
 
 
+def _random_game(rng, low=-9, high=9, integer=True):
+    m, n = rng.integers(2, 5, size=2)
+    draw = (lambda: rng.integers(low, high + 1, size=(m, n))) if integer else \
+        (lambda: rng.uniform(low, high, size=(m, n)))
+    return rg.make_game(draw(), draw())
+
+
+def _maxmin(M):
+    """Independent check: max over p of min over columns of (p^T M)_j, solved as
+    its own linear program. By the minimax theorem this equals min-max."""
+    from scipy.optimize import linprog
+    m, n = M.shape
+    # variables (p_1..p_m, w): maximize w  s.t.  w <= (p^T M)_j for all j, sum p = 1
+    c = np.r_[np.zeros(m), -1.0]
+    A_ub = np.c_[-M.T, np.ones(n)]
+    res = linprog(c, A_ub=A_ub, b_ub=np.zeros(n), A_eq=[np.r_[np.ones(m), 0.0]], b_eq=[1.0],
+                  bounds=[(0, None)] * m + [(None, None)], method="highs")
+    return -res.fun
+
+
+def minimax_checks():
+    ok = True
+    pd, mp = PD, MP
+    ok &= check("CHECK PD: Row's minimax value is 1", approx(rg.minimax_row(pd).value, 1))
+    ok &= check("CHECK PD: Column's minimax value is 1", approx(rg.minimax_col(pd).value, 1))
+    ok &= check("PD: Column holds Row down by playing D",
+                approx(rg.minimax_row(pd).punisher_mix, [0, 1]))
+    ok &= check("PD: Row holds Column down by playing D",
+                approx(rg.minimax_col(pd).punisher_mix, [0, 1]))
+    ok &= check("CHECK Matching Pennies: both minimax values are 0",
+                approx(rg.minimax_row(mp).value, 0) and approx(rg.minimax_col(mp).value, 0))
+    ok &= check("CHECK Matching Pennies: holding the other player to 0 takes a 50/50 mixture",
+                approx(rg.minimax_row(mp).punisher_mix, [.5, .5])
+                and approx(rg.minimax_col(mp).punisher_mix, [.5, .5]))
+    ok &= check("describe_mix: pure strategy by name",
+                rg.describe_mix(("C", "D"), np.array([0.0, 1.0])) == "D")
+    ok &= check("describe_mix: a mixture in whole percents",
+                rg.describe_mix(("Heads", "Tails"), np.array([.5, .5])) == "Heads 50%, Tails 50%")
+    ok &= check("describe_mix: drops zero entries, keeps a needed decimal",
+                rg.describe_mix(("a", "b", "c"), np.array([1 / 3, 0, 2 / 3])) == "a 33.3%, c 66.7%")
+
+    rng = np.random.default_rng(2026)
+    agree = True
+    for _ in range(200):
+        g = _random_game(rng)
+        agree &= approx(rg.minimax_row(g).value, _maxmin(g.A), 1e-7)
+        agree &= approx(rg.minimax_col(g).value, _maxmin(g.B.T), 1e-7)
+    ok &= check("minimax equals the separately solved maxmin on 200 seeded random games", agree)
+    return ok
+
+
 def main():
     ok = True
     ok &= model_checks()
+    ok &= minimax_checks()
     print("\n" + ("ALL TESTS PASSED" if ok else "SOME TESTS FAILED"))
     return 0 if ok else 1
 

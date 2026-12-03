@@ -144,3 +144,59 @@ def feasible_set(g):
         return FeasibleSet("segment", uniq[[int(np.argmin(t)), int(np.argmax(t))]])
     hull = ConvexHull(uniq)
     return FeasibleSet("polygon", uniq[hull.vertices])
+
+
+# ---------------------------------------------------------------------------
+# Minimax values (over mixed strategies)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Minimax:
+    """value: the lowest payoff one player can be held to.
+    punisher_mix: the other player's mixed strategy that does it."""
+    value: float
+    punisher_mix: np.ndarray
+
+
+def _hold_down(M):
+    """min over q of max over rows i of (M q)_i, as a linear program.
+
+    M[i, j] is the punished player's payoff when they play i and the punisher
+    plays j. The punisher picks a mixture q; the punished player answers with
+    their best row. Variables (q_1..q_n, v): minimize v subject to
+    (M q)_i <= v for every row i, sum(q) = 1, q >= 0."""
+    from scipy.optimize import linprog
+    m, n = M.shape
+    c = np.r_[np.zeros(n), 1.0]
+    A_ub = np.c_[M, -np.ones(m)]
+    res = linprog(c, A_ub=A_ub, b_ub=np.zeros(m), A_eq=[np.r_[np.ones(n), 0.0]], b_eq=[1.0],
+                  bounds=[(0, None)] * n + [(None, None)], method="highs")
+    if not res.success:                      # cannot happen for a finite matrix
+        raise RuntimeError(f"minimax linear program failed: {res.message}")
+    q = np.clip(res.x[:n], 0.0, None)
+    q[q < 1e-12] = 0.0
+    return Minimax(float(res.x[n]), q / q.sum())
+
+
+def minimax_row(g):
+    """Row's minimax value: the least Column can hold Row to (Column punishes)."""
+    return _hold_down(g.A)
+
+
+def minimax_col(g):
+    """Column's minimax value: the least Row can hold Column to (Row punishes)."""
+    return _hold_down(g.B.T)
+
+
+def _percent(x):
+    pct = 100.0 * x
+    return f"{round(pct)}%" if abs(pct - round(pct)) < 1e-6 else f"{pct:.1f}%"
+
+
+def describe_mix(names, mix):
+    """'D' for a pure strategy, else 'Heads 50%, Tails 50%' (zero entries left out)."""
+    mix = np.asarray(mix, float)
+    k = int(np.argmax(mix))
+    if mix[k] >= 1 - 1e-9:
+        return names[k]
+    return ", ".join(f"{name} {_percent(x)}" for name, x in zip(names, mix) if x > 1e-9)
