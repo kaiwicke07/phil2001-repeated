@@ -1,0 +1,6 @@
+.venv/
+build/
+__pycache__/
+__marimo__/
+.superpowers/
+*.pyc
