@@ -198,11 +198,114 @@ def nash_checks():
     return ok
 
 
+def _holds(g, i, j, e, delta, tol=1e-9):
+    """The definition, written out: on cell (i, j), no switch to another action
+    pays, when switching earns its one-shot payoff today and then the threat e
+    forever. (Average payoffs: (1 - delta) * today + delta * the future.)"""
+    m, n = g.shape
+    for k in range(m):
+        if k != i and (1 - delta) * g.A[k, j] + delta * e.u1 > g.A[i, j] + tol:
+            return False
+    for l in range(n):
+        if l != j and (1 - delta) * g.B[i, l] + delta * e.u2 > g.B[i, j] + tol:
+            return False
+    return True
+
+
+def _works_from(g, i, j, e, delta):
+    """Holds at delta and at every higher delta. Each condition is linear in
+    delta, so the deltas where it holds form an interval: checking both ends
+    covers it."""
+    return _holds(g, i, j, e, delta) and _holds(g, i, j, e, 0.999999)
+
+
+# Row gains by switching from (0, 0); Column doesn't, but Column likes the only
+# equilibrium (1, 1) better than the cell (5 > 2), so for delta >= 1/4 Column
+# switches on purpose to set it off. Cell (0, 0) can't be sustained at any delta.
+PREFERS_THREAT = rg.make_game([[2, 0], [3, 1]], [[2, 1], [0, 5]])
+
+
+def sustain_checks():
+    ok = True
+    a = rg.analyze(PD)
+    cc = a.sustain[(0, 0)]
+    ok &= check("CHECK PD: cooperation is sustained exactly when delta >= 1/2",
+                approx(cc.delta, .5) and rg.sustainable(cc, 0.50) and not rg.sustainable(cc, 0.49))
+    ok &= check("PD: the threat is going back to (D, D) forever",
+                cc.threat is not None and cc.threat.pure and approx([cc.threat.u1, cc.threat.u2], [1, 1]))
+    ok &= check("PD: (D, D) is itself a one-shot equilibrium, so it needs delta 0",
+                a.sustain[(1, 1)].delta == 0)
+    ok &= check("PD: (C, D) and (D, C) can't be sustained by going back to (D, D)",
+                a.sustain[(0, 1)].delta is None and a.sustain[(1, 0)].delta is None)
+    ok &= check("PD: analysis carries the minimax values and equilibria",
+                approx(a.mm_row.value, 1) and approx(a.mm_col.value, 1)
+                and len(a.equilibria) == 1 and not a.continuum and a.feasible.kind == "polygon")
+    ok &= check("Matching Pennies: no cell can be sustained this way",
+                all(s.delta is None for s in rg.analyze(MP).sustain.values()))
+    sh = rg.analyze(STAG_HUNT).sustain
+    ok &= check("Stag Hunt: both pure equilibria need delta 0, (Stag, Hare) can't be sustained",
+                sh[(0, 0)].delta == 0 and sh[(1, 1)].delta == 0 and sh[(0, 1)].delta is None)
+    dg = rg.analyze(DEGENERATE)
+    ok &= check("degenerate game: both equilibrium cells need delta 0, continuum flagged",
+                dg.sustain[(0, 0)].delta == 0 and dg.sustain[(0, 1)].delta == 0 and dg.continuum)
+    pt = rg.analyze(PREFERS_THREAT).sustain
+    ok &= check("a threat the other player likes better than the cell is no threat: never sustained",
+                pt[(0, 0)].delta is None and pt[(1, 1)].delta == 0)
+    ok &= check("format_delta", rg.format_delta(.5) == "1/2 (0.50)" and rg.format_delta(0) == "0"
+                and rg.format_delta(0.3713) == "0.37" and rg.format_delta(2 / 3) == "2/3 (0.67)")
+    ok &= check("nice_fraction", rg.nice_fraction(.25) == "1/4" and rg.nice_fraction(0.3713) is None)
+
+    # scale and sign (Review Focus 3): A -> 1e4*A - 500 changes nothing
+    rng = np.random.default_rng(11)
+    games = [PD, STAG_HUNT] + [_random_game(rng) for _ in range(50)]
+    same = True
+    for g in games:
+        h = rg.make_game(1e4 * g.A - 500, 1e4 * g.B - 500)
+        e1, e2 = rg.nash_equilibria(g), rg.nash_equilibria(h)
+        same &= [_eq_key(x.p, x.q) for x in e1] == [_eq_key(x.p, x.q) for x in e2]
+        s1, s2 = rg.analyze(g).sustain, rg.analyze(h).sustain
+        for cell in s1:
+            d1, d2 = s1[cell].delta, s2[cell].delta
+            same &= (d1 is None and d2 is None) or (d1 is not None and d2 is not None and approx(d1, d2, 1e-7))
+    ok &= check("rescaling and shifting payoffs (x1e4, -500) leaves equilibria and every delta unchanged", same)
+
+    # the definition, on seeded random games: from delta* up the threat works; from just below, none does
+    rng = np.random.default_rng(5)
+    defn = True
+    for _ in range(100):
+        g = _random_game(rng)
+        an = rg.analyze(g)
+        for (i, j), s in an.sustain.items():
+            if s.delta is None:
+                defn &= not any(_holds(g, i, j, e, 0.999999) for e in an.equilibria)
+            else:
+                defn &= _works_from(g, i, j, s.threat, s.delta)
+                if s.delta > 1e-3:
+                    defn &= not any(_works_from(g, i, j, e, s.delta - 1e-3) for e in an.equilibria)
+    ok &= check("100 seeded random games: every delta is where the cell starts being sustained for good", defn)
+
+    try:                                     # optional cross-check, test-only package
+        import quantecon as qe
+    except Exception as exc:                 # noqa: BLE001 (any import failure means skip)
+        print(f"[NOTE] quantecon not available ({type(exc).__name__}); its cross-check is skipped")
+    else:
+        from scipy.spatial import Delaunay
+
+        def in_set(delta, point):
+            stage = qe.game_theory.NormalFormGame(np.dstack([PD.A, PD.B]))
+            hull = qe.game_theory.RepeatedGame(stage, delta).equilibrium_payoffs()
+            return Delaunay(hull.points[hull.vertices]).find_simplex(point) >= 0
+        ok &= check("quantecon: (3, 3) is an equilibrium payoff of the repeated PD at delta 0.6, not at 0.4",
+                    in_set(0.6, [3, 3]) and not in_set(0.4, [3, 3]))
+    return ok
+
+
 def main():
     ok = True
     ok &= model_checks()
     ok &= minimax_checks()
     ok &= nash_checks()
+    ok &= sustain_checks()
     print("\n" + ("ALL TESTS PASSED" if ok else "SOME TESTS FAILED"))
     return 0 if ok else 1
 

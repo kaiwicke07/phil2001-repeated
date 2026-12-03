@@ -17,6 +17,7 @@ Read this file first; app.py only wires controls to these functions and
 plots.py only draws. tests.py checks every function against known results.
 """
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 from scipy.spatial import ConvexHull
@@ -322,3 +323,102 @@ def describe_eq(g, e):
     if e.pure:
         return cell_label(g, int(np.argmax(e.p)), int(np.argmax(e.q)))
     return f"Row: {describe_mix(g.row_names, e.p)} · Column: {describe_mix(g.col_names, e.q)}"
+
+
+# ---------------------------------------------------------------------------
+# Smallest sustaining delta (Nash reversion, "grim trigger")
+# ---------------------------------------------------------------------------
+
+def delta_threshold(g, i, j, e, tol=1e-9):
+    """The smallest delta at which cell (i, j) is sustained by the threat of
+    playing the one-shot equilibrium e forever after anyone deviates.
+
+    With average payoffs, staying is worth A[i, j]; the best deviation is worth
+    (1 - delta) * d1 + delta * e1, where d1 is Row's best one-shot payoff
+    against column j. Staying is at least as good when
+        delta >= (d1 - A[i, j]) / (d1 - e1).
+    Same for Column. Returns None when the threat doesn't work: a player
+    gains by deviating and e pays them at least the cell, or a player likes e
+    better than the cell at all (then, once delta is high enough, they switch
+    on purpose to set the threat off, so the cell fails for every high delta)."""
+    t = tol * _scale(g)
+    needed = []
+    for cell, best, threat in ((g.A[i, j], g.A[:, j].max(), e.u1),
+                               (g.B[i, j], g.B[i, :].max(), e.u2)):
+        if best <= cell + t:          # no deviation gains anything today
+            if threat > cell + t:     # ...but they'd rather have the threat
+                return None
+            needed.append(0.0)
+        elif threat >= cell - t:      # deviating gains and the threat doesn't hurt
+            return None
+        else:
+            needed.append(float((best - cell) / (best - threat)))
+    d = max(needed)
+    return None if d >= 1 - tol else d
+
+
+@dataclass(frozen=True)
+class Sustain:
+    delta: float | None          # None: no one-shot equilibrium works as a threat
+    threat: "Equilibrium | None"  # the equilibrium that gives the smallest delta
+
+
+def smallest_delta(g, i, j, eqs):
+    """Smallest delta over all one-shot equilibria; ties go to the earlier one."""
+    best = Sustain(None, None)
+    for e in eqs:
+        d = delta_threshold(g, i, j, e)
+        if d is not None and (best.delta is None or d < best.delta):
+            best = Sustain(d, e)
+    return best
+
+
+def sustainable(s, delta, tol=1e-9):
+    """Weak inequality: sustained exactly when delta >= delta*."""
+    return s.delta is not None and delta >= s.delta - tol
+
+
+def nice_fraction(x, max_den=12, tol=1e-9):
+    """'1/2' if x is a simple fraction (denominator up to max_den), else None."""
+    f = Fraction(float(x)).limit_denominator(max_den)
+    if abs(float(f) - x) > tol:
+        return None
+    return str(f.numerator) if f.denominator == 1 else f"{f.numerator}/{f.denominator}"
+
+
+def format_delta(x):
+    """'0', '1/2 (0.50)', or '0.37' when there is no simple fraction."""
+    if abs(x) <= 1e-9:
+        return "0"
+    f = nice_fraction(x)
+    return f"{f} ({x:.2f})" if f and "/" in f else f"{x:.2f}"
+
+
+# ---------------------------------------------------------------------------
+# Everything at once
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Analysis:
+    game: Game
+    feasible: FeasibleSet
+    mm_row: Minimax
+    mm_col: Minimax
+    equilibria: list
+    continuum: bool
+    sustain: dict                 # (i, j) -> Sustain
+
+
+def analyze(g):
+    """All the numbers the app shows, computed once per game."""
+    eqs = nash_equilibria(g)
+    m, n = g.shape
+    return Analysis(
+        game=g,
+        feasible=feasible_set(g),
+        mm_row=minimax_row(g),
+        mm_col=minimax_col(g),
+        equilibria=eqs,
+        continuum=has_continuum(g, eqs),
+        sustain={(i, j): smallest_delta(g, i, j, eqs) for i in range(m) for j in range(n)},
+    )

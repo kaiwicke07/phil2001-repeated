@@ -114,7 +114,9 @@ For a bimatrix game with row payoffs `A` and column payoffs `B` (each m×n, 2 �
   The cell is sustained when `A[i,j] ≥ (1−δ)·d1 + δ·e1`, giving `δ1 = (d1 − A[i,j]) / (d1 − e1)` if
   `d1 > A[i,j]`, and `δ1 = 0` if no deviation gains. Same for player 2 with `d2 = max_l B[i,l]`.
   `δ*(E) = max(δ1, δ2)`. If a player gains by deviating but `e ≥` the cell payoff, or `δ* ≥ 1`, the
-  cell can't be sustained by reverting to E. The reported answer is the **smallest δ* over all
+  cell can't be sustained by reverting to E. (Added in the build: the same goes when a player who gains
+  nothing by deviating still likes E better than the cell, `e >` cell payoff, since a patient enough player
+  then switches on purpose to set E off. That keeps "sustained exactly when δ ≥ δ*" true.) The reported answer is the **smallest δ* over all
   one-shot equilibria** (pure and mixed), naming the equilibrium used as the threat. Weak inequality:
   sustained exactly when δ ≥ δ*, matching "exactly when δ ≥ 1/2".
 - **Display of δ*:** a decimal, plus a simple fraction when δ* is one (e.g. "1/2 (0.50)").
