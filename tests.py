@@ -300,12 +300,49 @@ def sustain_checks():
     return ok
 
 
+def plot_checks():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.figure
+    import matplotlib.pyplot as plt
+    import plots
+    ok = True
+    zeros3 = rg.resize(rg.make_game([[0, 0], [0, 0]], [[0, 0], [0, 0]]), 3, 3)
+    flat = rg.make_game([[2, 2], [2, 2]], [[2, 2], [2, 2]])
+    for name, g in [("PD", PD), ("Matching Pennies", MP), ("all-equal", flat), ("3x3 zeros", zeros3)]:
+        fig = plots.payoff_chart(rg.analyze(g), 0.6, (0, 0))
+        ok &= check(f"chart draws: {name}", isinstance(fig, matplotlib.figure.Figure))
+        plt.close(fig)
+    ok &= check("coincident points get one merged label", len(plots.label_groups(rg.analyze(zeros3))) == 1)
+    ok &= check("more than 3 cells on one spot are counted, not listed",
+                plots.label_groups(rg.analyze(zeros3))[0][2] == "9 cells")
+    groups = plots.label_groups(rg.analyze(rg.make_game([[1, 0], [0, 1]], [[1, 0], [0, 1]], ("a", "b"), ("x", "y"))))
+    ok &= check("2 or 3 cells on one spot are listed together",
+                len(groups) == 2 and any(t == "(a, y), (b, x)" for _, _, t in groups))
+    ok &= check("PD: four separate labels", len(plots.label_groups(rg.analyze(PD))) == 4)
+    rng = np.random.default_rng(3)
+    drew = True
+    for _ in range(30):
+        m, n = 4, 4
+        g = rg.make_game(rng.integers(-9, 10, (m, n)), rng.integers(-9, 10, (m, n)))
+        fig = plots.payoff_chart(rg.analyze(g), float(rng.uniform(0, 0.99)), (int(rng.integers(m)), int(rng.integers(n))))
+        drew &= isinstance(fig, matplotlib.figure.Figure)
+        plt.close(fig)
+    ok &= check("30 seeded random 4x4 games draw", drew)
+    big = rg.make_game(1e6 * PD.A, -1e6 * PD.B)
+    fig = plots.payoff_chart(rg.analyze(big), 0.6, (0, 0))
+    ok &= check("huge and negative payoffs draw", isinstance(fig, matplotlib.figure.Figure))
+    plt.close(fig)
+    return ok
+
+
 def main():
     ok = True
     ok &= model_checks()
     ok &= minimax_checks()
     ok &= nash_checks()
     ok &= sustain_checks()
+    ok &= plot_checks()
     print("\n" + ("ALL TESTS PASSED" if ok else "SOME TESTS FAILED"))
     return 0 if ok else 1
 
