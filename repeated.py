@@ -200,3 +200,125 @@ def describe_mix(names, mix):
     if mix[k] >= 1 - 1e-9:
         return names[k]
     return ", ".join(f"{name} {_percent(x)}" for name, x in zip(names, mix) if x > 1e-9)
+
+
+# ---------------------------------------------------------------------------
+# One-shot Nash equilibria (vertex enumeration)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Equilibrium:
+    """A one-shot Nash equilibrium: Row mixes p, Column mixes q, payoffs (u1, u2)."""
+    p: np.ndarray
+    q: np.ndarray
+    u1: float
+    u2: float
+    pure: bool
+
+
+def _normalize(M):
+    """Rescale payoffs into [1, 2]. A positive affine change of one player's
+    payoffs leaves the equilibria unchanged, and positive entries are what the
+    best-response polytopes below need."""
+    lo, hi = float(M.min()), float(M.max())
+    return np.ones_like(M) if hi - lo <= 0 else 1.0 + (M - lo) / (hi - lo)
+
+
+def _vertices(G, h, tol=1e-9):
+    """Vertices of the polytope {z : G z <= h} with their labels (the indices of
+    the constraints that hold with equality). Brute force: every vertex is where
+    `dim` constraints meet. Cheap for games up to 4x4 (at most 70 subsets)."""
+    from itertools import combinations
+    dim = G.shape[1]
+    found = {}
+    for S in combinations(range(len(G)), dim):
+        S = list(S)
+        try:
+            z = np.linalg.solve(G[S], h[S])
+        except np.linalg.LinAlgError:
+            continue
+        slack = h - G @ z
+        if slack.min() < -tol:
+            continue
+        key = tuple(np.round(z, 9))
+        if key not in found:
+            found[key] = (z, frozenset(np.flatnonzero(np.abs(slack) <= tol).tolist()))
+    return list(found.values())
+
+
+def nash_equilibria(g, tol=1e-9):
+    """Every extreme Nash equilibrium of the one-shot game, pure and mixed.
+
+    Method: vertex enumeration of the best-response polytopes (Avis, Rosenberg,
+    Savani & von Stengel 2010). With payoffs made positive,
+        P = {x >= 0 : B^T x <= 1}   (Row's side, x in R^m)
+        Q = {y >= 0 : A y   <= 1}   (Column's side, y in R^n)
+    Label k means "row k is unplayed or a best response" (k < m) and likewise
+    for columns (k >= m). A pair of nonzero vertices whose labels together cover
+    every strategy is an equilibrium after normalizing x and y to probabilities.
+    This finds the extreme equilibria even in degenerate games (where whole
+    segments of equilibria exist); see has_continuum."""
+    A, B = _normalize(g.A), _normalize(g.B)
+    m, n = g.shape
+    P = _vertices(np.r_[-np.eye(m), B.T], np.r_[np.zeros(m), np.ones(n)], tol)
+    Q = _vertices(np.r_[A, -np.eye(n)], np.r_[np.ones(m), np.zeros(n)], tol)
+    every = frozenset(range(m + n))
+    eqs = {}
+    for x, lx in P:
+        if x.sum() <= tol:
+            continue                         # the origin is not an equilibrium
+        for y, ly in Q:
+            if y.sum() <= tol or (lx | ly) != every:
+                continue
+            p, q = x / x.sum(), y / y.sum()
+            pure = p.max() >= 1 - 1e-9 and q.max() >= 1 - 1e-9
+            if pure:
+                p, q = np.eye(m)[int(np.argmax(p))], np.eye(n)[int(np.argmax(q))]
+            key = tuple(np.round(np.r_[p, q], 9))
+            if key not in eqs:
+                eqs[key] = Equilibrium(p, q, float(p @ g.A @ q), float(p @ g.B @ q), bool(pure))
+
+    def order(e):
+        if e.pure:                           # pure ones first, row by row
+            return (0, int(np.argmax(e.p)), int(np.argmax(e.q)), ())
+        return (1, int((e.p > 1e-9).sum() + (e.q > 1e-9).sum()), 0,
+                tuple(-np.round(np.r_[e.p, e.q], 9)))
+    return sorted(eqs.values(), key=order)
+
+
+def is_nash(g, p, q, tol=1e-9):
+    """True if neither player can gain more than tol by switching to a pure strategy."""
+    t = tol * _scale(g)
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    return bool((g.A @ q).max() <= p @ g.A @ q + t and (p @ g.B).max() <= p @ g.B @ q + t)
+
+
+def has_continuum(g, eqs, tol=1e-9):
+    """True if the game has infinitely many equilibria (a degenerate game).
+
+    Equilibria then come in convex blocks, and the segment between two extreme
+    equilibria of the same block is made of equilibria too. So test the points
+    one third and two thirds of the way along each pair: both must be
+    equilibria and neither may be a listed (isolated) one. Checking two interior
+    points avoids a false alarm when an isolated mixed equilibrium happens to sit
+    exactly halfway between two others (pure coordination games)."""
+    listed = {tuple(np.round(np.r_[e.p, e.q], 7)) for e in eqs}
+    for a in range(len(eqs)):
+        for b in range(a + 1, len(eqs)):
+            E, F = eqs[a], eqs[b]
+            inside = True
+            for t in (1 / 3, 2 / 3):
+                p, q = (1 - t) * E.p + t * F.p, (1 - t) * E.q + t * F.q
+                if not is_nash(g, p, q, tol) or tuple(np.round(np.r_[p, q], 7)) in listed:
+                    inside = False
+                    break
+            if inside:
+                return True
+    return False
+
+
+def describe_eq(g, e):
+    """'(D, D)' for a pure equilibrium, else each player's mixture."""
+    if e.pure:
+        return cell_label(g, int(np.argmax(e.p)), int(np.argmax(e.q)))
+    return f"Row: {describe_mix(g.row_names, e.p)} · Column: {describe_mix(g.col_names, e.q)}"

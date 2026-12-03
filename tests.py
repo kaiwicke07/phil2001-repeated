@@ -134,10 +134,75 @@ def minimax_checks():
     return ok
 
 
+def _best_response_ok(A, B, p, q, tol=1e-7):
+    """Independent equilibrium test: no pure strategy beats the mixture."""
+    return (A @ q).max() <= p @ A @ q + tol and (p @ B).max() <= p @ B @ q + tol
+
+
+def _eq_key(p, q):
+    return tuple(np.round(np.r_[p, q], 6))
+
+
+STAG_HUNT = rg.make_game([[4, 0], [3, 3]], [[4, 3], [0, 3]], ("Stag", "Hare"), ("Stag", "Hare"))
+# Row strictly prefers row 1; Column is then indifferent: a whole line of equilibria.
+DEGENERATE = rg.make_game([[1, 1], [0, 0]], [[1, 1], [0, 0]])
+
+
+def nash_checks():
+    ok = True
+    e = rg.nash_equilibria(PD)
+    ok &= check("PD: the only one-shot equilibrium is (D, D), paying (1, 1)",
+                len(e) == 1 and e[0].pure and approx([e[0].u1, e[0].u2], [1, 1])
+                and approx(e[0].p, [0, 1]) and approx(e[0].q, [0, 1]))
+    e = rg.nash_equilibria(MP)
+    ok &= check("Matching Pennies: one mixed equilibrium, 50/50 each, paying (0, 0)",
+                len(e) == 1 and not e[0].pure and approx(e[0].p, [.5, .5])
+                and approx(e[0].q, [.5, .5]) and approx([e[0].u1, e[0].u2], [0, 0]))
+    e = rg.nash_equilibria(STAG_HUNT)
+    ok &= check("Stag Hunt: two pure equilibria listed first, then the mixed one (3/4 Stag)",
+                len(e) == 3 and e[0].pure and e[1].pure and not e[2].pure
+                and approx(e[0].p, [1, 0]) and approx(e[1].p, [0, 1])
+                and approx(e[2].p, [.75, .25]) and approx(e[2].q, [.75, .25]))
+    e = rg.nash_equilibria(DEGENERATE)
+    ok &= check("degenerate game: the two extreme equilibria (Row 1, Col 1), (Row 1, Col 2)",
+                len(e) == 2 and all(x.pure for x in e)
+                and {_eq_key(x.p, x.q) for x in e} == {_eq_key([1, 0], [1, 0]), _eq_key([1, 0], [0, 1])})
+    ok &= check("degenerate game: the continuum is flagged", rg.has_continuum(DEGENERATE, e))
+    ok &= check("PD, Matching Pennies and Stag Hunt are not flagged",
+                not any(rg.has_continuum(g, rg.nash_equilibria(g)) for g in (PD, MP, STAG_HUNT)))
+    # pure coordination: the mixed equilibrium sits exactly halfway between the
+    # two pure ones, so a naive midpoint test would wrongly report a continuum
+    coord = rg.make_game([[1, 0], [0, 1]], [[1, 0], [0, 1]])
+    ok &= check("pure coordination: 3 isolated equilibria, not flagged as a continuum",
+                len(rg.nash_equilibria(coord)) == 3
+                and not rg.has_continuum(coord, rg.nash_equilibria(coord)))
+    ok &= check("is_nash: (D, D) yes, (C, C) no",
+                rg.is_nash(PD, np.array([0., 1.]), np.array([0., 1.]))
+                and not rg.is_nash(PD, np.array([1., 0.]), np.array([1., 0.])))
+    ok &= check("describe_eq: pure", rg.describe_eq(PD, rg.nash_equilibria(PD)[0]) == "(D, D)")
+    ok &= check("describe_eq: mixed",
+                rg.describe_eq(MP, rg.nash_equilibria(MP)[0])
+                == "Row: Heads 50%, Tails 50% · Column: Heads 50%, Tails 50%")
+
+    import nashpy
+    rng = np.random.default_rng(7)
+    all_br, all_match = True, True
+    for _ in range(150):
+        g = _random_game(rng, -10, 10, integer=False)
+        mine = rg.nash_equilibria(g)
+        all_br &= all(_best_response_ok(g.A, g.B, x.p, x.q) for x in mine)
+        theirs = {_eq_key(p, q) for p, q in nashpy.Game(g.A, g.B).vertex_enumeration()}
+        all_match &= {_eq_key(x.p, x.q) for x in mine} == theirs
+    ok &= check("150 seeded random games: every equilibrium passes a best-response test", all_br)
+    ok &= check("150 seeded random games: same equilibria as nashpy's vertex enumeration", all_match)
+    return ok
+
+
 def main():
     ok = True
     ok &= model_checks()
     ok &= minimax_checks()
+    ok &= nash_checks()
     print("\n" + ("ALL TESTS PASSED" if ok else "SOME TESTS FAILED"))
     return 0 if ok else 1
 
