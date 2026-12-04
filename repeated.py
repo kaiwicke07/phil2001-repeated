@@ -61,6 +61,32 @@ def _as_payoffs(M, who):
     return arr
 
 
+def read_payoffs(row_texts, col_texts, row_names, col_names):
+    """Read the app's payoff boxes (text, one per player per cell) into two
+    float tables. Refuses an empty box or a non-number with a message that
+    names the player and the cell, so the student knows which box to fix."""
+    tables = []
+    for who, texts in (("Row", row_texts), ("Column", col_texts)):
+        table = []
+        for i, row in enumerate(texts):
+            out = []
+            for j, raw in enumerate(row):
+                where = f"{who}'s payoff in ({row_names[i]}, {col_names[j]})"
+                text = "" if raw is None else str(raw).strip().replace("−", "-")
+                if not text:
+                    raise ValueError(f"{where} is empty. Every box needs a number.")
+                try:
+                    x = float(text)
+                except ValueError:
+                    raise ValueError(f"{where} isn't a number: “{text}”.") from None
+                if not np.isfinite(x):
+                    raise ValueError(f"{where} has to be an ordinary number, not “{text}”.")
+                out.append(x)
+            table.append(out)
+        tables.append(np.array(table, dtype=float))
+    return tables[0], tables[1]
+
+
 def make_game(A, B, row_names=None, col_names=None, name=""):
     """Build a Game, checking the input. Raises ValueError with a plain message."""
     A = _as_payoffs(A, "Row's payoffs")

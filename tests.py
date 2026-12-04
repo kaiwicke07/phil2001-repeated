@@ -8,6 +8,8 @@ reaches students. Lines starting "CHECK" are Prof. Smead's checks for Project 5.
 
 Random games are drawn from fixed seeds, so every run is identical.
 """
+import sys
+
 import numpy as np
 
 import repeated as rg
@@ -300,6 +302,38 @@ def sustain_checks():
     return ok
 
 
+def entry_checks():
+    """Reading the payoff boxes (Review Focus 1: blank or non-numeric entries)."""
+    ok = True
+    names = ("C", "D")
+    A, B = rg.read_payoffs([["3", "0"], ["5", "1"]], [["3", "5"], ["0", "1"]], names, names)
+    ok &= check("payoff boxes read into the two tables",
+                approx(A, PD.A) and approx(B, PD.B) and A.dtype == float)
+    A, B = rg.read_payoffs([[" 1.5 ", "−2"], ["0", "4"]], [["1", "1"], ["1", "1"]], names, names)
+    ok &= check("spaces are ignored and a typed minus sign (−) works", approx(A, [[1.5, -2], [0, 4]]))
+
+    def message(rows, cols):
+        try:
+            rg.read_payoffs(rows, cols, names, names)
+        except ValueError as exc:
+            return str(exc)
+        return ""
+    full = [["1", "1"], ["1", "1"]]
+    m = message([["1", ""], ["1", "1"]], full)
+    ok &= check("an empty box names the player and the cell", "Row's payoff in (C, D)" in m and "empty" in m)
+    m = message(full, [["1", "1"], [None, "1"]])
+    ok &= check("a missing value counts as empty", "Column's payoff in (D, C)" in m and "empty" in m)
+    m = message(full, [["1", "1"], ["1", "   "]])
+    ok &= check("a box of spaces counts as empty", "Column's payoff in (D, D)" in m and "empty" in m)
+    m = message([["1", "1"], ["abc", "1"]], full)
+    ok &= check("a non-number names the cell and what was typed",
+                "Row's payoff in (D, C)" in m and "abc" in m and "number" in m)
+    ok &= check("infinity and NaN are refused",
+                "ordinary number" in message([["inf", "1"], ["1", "1"]], full)
+                and "ordinary number" in message(full, [["1", "nan"], ["1", "1"]]))
+    return ok
+
+
 def plot_checks():
     import matplotlib
     matplotlib.use("Agg")
@@ -337,11 +371,14 @@ def plot_checks():
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):   # Windows consoles default to cp1252
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ok = True
     ok &= model_checks()
     ok &= minimax_checks()
     ok &= nash_checks()
     ok &= sustain_checks()
+    ok &= entry_checks()
     ok &= plot_checks()
     print("\n" + ("ALL TESTS PASSED" if ok else "SOME TESTS FAILED"))
     return 0 if ok else 1

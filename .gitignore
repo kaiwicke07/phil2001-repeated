@@ -4,3 +4,4 @@ __pycache__/
 __marimo__/
 .superpowers/
 *.pyc
+.taste-skill/

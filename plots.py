@@ -12,7 +12,11 @@ vision). Sustained vs not is also told apart by shape (filled vs hollow), so
 colour never carries a meaning alone.
 """
 
+from pathlib import Path
+
+import matplotlib
 import numpy as np
+from matplotlib import font_manager
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -21,17 +25,27 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 import repeated as rg
 
-SURFACE = "#fbfaf7"        # page and chart background
+SURFACE = "#ffffff"        # the chart sits on a white card
 INK = "#1d1d1b"            # labels
 INK_2 = "#5f5e5a"          # axis text, minimax lines, legend
 GRID = "#e8e5de"
 AXIS = "#cbc7bd"
 SUSTAINED = "#2463c4"      # filled dot
 NOT_SUSTAINED = "#8c8980"  # hollow ring
-EQUILIBRIUM = "#d9531e"    # open diamond
+EQUILIBRIUM = INK          # open diamond: shape, not a second hue, sets it apart
 
 FIG_SIZE = (6.6, 5.6)
 DPI = 110
+
+# The page's typeface (Geist, SIL Open Font License, files in fonts/), with
+# DejaVu Sans as the fallback for any glyph Geist lacks and for when the font
+# files are missing.
+FONT = ["DejaVu Sans"]
+_fonts = Path(__file__).resolve().parent / "fonts"
+if _fonts.is_dir() and any(_fonts.glob("*.ttf")):
+    for _f in sorted(_fonts.glob("*.ttf")):
+        font_manager.fontManager.addfont(str(_f))
+    FONT = ["Geist", "DejaVu Sans"]
 
 
 # ---------------------------------------------------------------------------
@@ -143,7 +157,7 @@ def _place_labels(fig, ax, items, obstacles, points, size):
             leader = dict(arrowstyle="-", color=INK_2, linewidth=0.7, shrinkA=1, shrinkB=6) if far else None
             t = ax.annotate(text, (x, y), xytext=(k * dx, k * dy), textcoords="offset points",
                             ha=ha, va=va, fontsize=size, color=INK, zorder=7,
-                            fontweight="bold" if bold else "normal",
+                            fontweight=600 if bold else 400,
                             annotation_clip=False, arrowprops=leader)
             t.set_in_layout(False)
             box = t.get_window_extent(renderer)
@@ -179,6 +193,11 @@ def _limits(values, frac):
 def payoff_chart(an, delta, chosen):
     """The payoff picture for an Analysis, with cells sustained at delta filled
     in and the chosen (i, j) cell ringed."""
+    with matplotlib.rc_context({"font.family": FONT, "axes.unicode_minus": True}):
+        return _chart(an, delta, chosen)
+
+
+def _chart(an, delta, chosen):
     g = an.game
     fig = Figure(figsize=FIG_SIZE, dpi=DPI, facecolor=SURFACE, layout="constrained")
     FigureCanvasAgg(fig)
@@ -193,7 +212,7 @@ def payoff_chart(an, delta, chosen):
         ax.spines[side].set_linewidth(0.8)
     ax.grid(True, color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
-    ax.tick_params(length=0, labelsize=9, labelcolor=INK_2, pad=6)
+    ax.tick_params(length=0, labelsize=9, labelcolor=INK_2, pad=6, labelfontfamily=FONT)
     ax.set_xlabel("Row's payoff", fontsize=10, color=INK_2, labelpad=8)
     ax.set_ylabel("Column's payoff", fontsize=10, color=INK_2, labelpad=8)
 
