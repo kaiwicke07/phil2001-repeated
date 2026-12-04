@@ -36,6 +36,7 @@ def raises(exc, fn, *args, **kwargs):
 
 PD = rg.EXAMPLES["Prisoner's Dilemma"]
 MP = rg.EXAMPLES["Matching Pennies"]
+PHONE_CHART_WIDTH = 340   # px: how wide the phone chart shows on a 390px-wide phone (measured)
 
 
 def model_checks():
@@ -358,6 +359,7 @@ def plot_checks():
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.figure
+    import matplotlib.text
     import matplotlib.pyplot as plt
     import plots
     ok = True
@@ -392,20 +394,66 @@ def plot_checks():
     ok &= check("phone chart: narrower than the full chart, legend in 2 columns (full chart: 3)",
                 phone.get_figwidth() < full.get_figwidth() and legend_columns(phone) == 2
                 and legend_columns(full) == 3)
-    ok &= check("phone chart: same text size as the full chart",
-                [t.get_fontsize() for t in phone.legends[0].get_texts()]
-                == [t.get_fontsize() for t in full.legends[0].get_texts()])
     plt.close(full)
     plt.close(phone)
-    drew = True
+
+    def smallest_text_px(fig, shown_width):
+        """The smallest text on the chart, in screen pixels, when the picture
+        is shown shown_width pixels wide."""
+        sizes = [t.get_fontsize() for t in fig.findobj(matplotlib.text.Text)
+                 if t.get_visible() and t.get_text().strip()]
+        return min(sizes) * fig.dpi / 72 * shown_width / (fig.get_figwidth() * fig.dpi)
+    w5 = rg.make_game([[3, 0, -1, 2], [5, 1, 4, 0], [-1, 2, 1, 3], [0, -2, 2.5, 1]],
+                      [[3, 5, 2, -1], [0, 1, -2, 3], [4, 2, 1, 0], [0, 6, 1.5, -1]])
+    small = []
+    for g in (PD, w5):
+        fig = plots.payoff_chart(rg.analyze(g), 0.6, (0, 0), compact=True)
+        small.append(smallest_text_px(fig, PHONE_CHART_WIDTH))
+        plt.close(fig)
+    ok &= check(f"phone chart: no text under 10px when shown {PHONE_CHART_WIDTH}px wide, as on a "
+                f"390px phone (smallest: {min(small):.1f}px)", min(small) >= 10)
+
+    # Label placement. crowding() lists every label or minimax tag that covers
+    # a mark, is crossed by a minimax line or overlaps another text, and every
+    # leader line that runs over a mark or a text.
+    problems, missing = [], []
+    for name, g, cells in [("PD", PD, [(i, j) for i in range(2) for j in range(2)]),
+                           ("Matching Pennies", MP, [(i, j) for i in range(2) for j in range(2)]),
+                           ("4x4", w5, [(0, 0), (1, 1), (2, 0), (3, 3)])]:
+        an = rg.analyze(g)
+        for cell in cells:
+            for compact in (False, True):
+                fig = plots.payoff_chart(an, 0.6, cell, compact=compact)
+                problems += [f"{name} {cell} {'phone' if compact else 'full'}: {p}"
+                             for p in plots.crowding(fig)]
+                if not compact or g is not w5:
+                    missing += [f"{name} {cell}: {t}" for t in plots.left_off(fig)]
+                plt.close(fig)
+    ok &= check("labels and minimax tags stay clear of the marks, the lines and each other: "
+                "PD, Matching Pennies and a 4x4 game, every chart full and phone", not problems)
+    for p in problems[:6]:
+        print("      ", p)
+    ok &= check("every point is labelled: PD and Matching Pennies full and phone, the 4x4 game full",
+                not missing)
+    for p in missing[:6]:
+        print("      ", p)
+
+    drew, chosen_drawn = True, True
     for g in [MP, zeros3] + [rg.make_game(rng.integers(-9, 10, (4, 4)), rng.integers(-9, 10, (4, 4)))
                              for _ in range(10)]:
         m, n = g.shape
-        fig = plots.payoff_chart(rg.analyze(g), float(rng.uniform(0, 0.99)),
-                                 (int(rng.integers(m)), int(rng.integers(n))), compact=True)
+        cell = (int(rng.integers(m)), int(rng.integers(n)))
+        an = rg.analyze(g)
+        fig = plots.payoff_chart(an, float(rng.uniform(0, 0.99)), cell, compact=True)
         drew &= isinstance(fig, matplotlib.figure.Figure)
+        # (the phone chart lists cells that share a spot one per line)
+        mine = [t.replace(", (", "\n(") for x, y, t in plots.label_groups(an)
+                if (x, y) == (g.A[cell], g.B[cell])]
+        chosen_drawn &= len(mine) == 1 and mine[0] not in plots.left_off(fig)
         plt.close(fig)
     ok &= check("phone chart draws: Matching Pennies, 3x3 zeros, 10 seeded random 4x4 games", drew)
+    ok &= check("a crowded chart may leave a label off, but never the chosen cell's: the same 12 games",
+                chosen_drawn)
     big = rg.make_game(1e6 * PD.A, -1e6 * PD.B)
     fig = plots.payoff_chart(rg.analyze(big), 0.6, (0, 0))
     ok &= check("huge and negative payoffs draw", isinstance(fig, matplotlib.figure.Figure))
