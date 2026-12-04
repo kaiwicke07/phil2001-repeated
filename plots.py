@@ -283,7 +283,7 @@ def _place_labels(fig, ax, items, marks, lines, texts, points, size):
         """The best spot: (faulty, score, spot, scale, box, leader). A clear
         spot (faulty False) always beats one that isn't."""
         px, py, w, h, bold, others = job
-        k = 1.5 if bold else 1.0              # near spots clear the chosen cell's ring
+        k = 1.7 if bold else 1.0              # near spots clear the chosen cell's ring
         # straight above or below, also slid part of the way left or right
         # (for a point near the edge of the plot or next to a line)
         slid = [(f * w / 8 * 72 / DPI / k, dy, ha, va) for f in (-3, -2, -1, 1, 2, 3)
@@ -497,7 +497,7 @@ def _marks_and_lines(ax, an, chosen):
         px, py = to_px((x, y))
         marks.append((px, py, _reach(DOT_ON, EDGE_ON)))
         if tuple(chosen) in cells:
-            marks.append((px, py, _reach(RING, EDGE_RING)))
+            marks.append((px, py, _reach(RING, EDGE_RING) + 3))   # (a wider berth: it is a big ring)
     for e in an.equilibria:
         px, py = to_px((e.u1, e.u2))
         marks.append((px, py, _reach(DIAMOND, EDGE_DIAMOND)))
