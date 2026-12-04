@@ -183,12 +183,13 @@ def _(get_game, mo, np, rg, set_game, set_problem):
             return
         try:
             A, B = _read(values)
+            same = np.array_equal(A, _g.A) and np.array_equal(B, _g.B)
+            game = rg.make_game(A, B, _g.row_names, _g.col_names, _g.name if same else "")
         except (ValueError, KeyError) as err:
             set_problem(str(err))
             return
         set_problem(None)
-        same = np.array_equal(A, _g.A) and np.array_equal(B, _g.B)
-        set_game(rg.make_game(A, B, _g.row_names, _g.col_names, _g.name if same else ""))
+        set_game(game)
 
 
     _boxes = {f"r{i}{j}": _box(_g.A[i, j]) for i in range(_m) for j in range(_n)}

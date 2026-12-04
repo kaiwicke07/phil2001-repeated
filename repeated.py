@@ -24,6 +24,12 @@ import numpy as np
 from scipy.spatial import ConvexHull
 
 MIN_SIZE, MAX_SIZE = 2, 4      # strategies per player the app supports
+# Payoffs are kept within a trillion either way: far beyond any game in the
+# course, and it keeps every number the app prints readable (a 1e300 payoff
+# would print as 300 digits) and every calculation well inside what floating
+# point handles.
+MAX_PAYOFF = 1e12
+_RANGE = f"between −{MAX_PAYOFF:,.0f} and {MAX_PAYOFF:,.0f}"
 
 
 # ---------------------------------------------------------------------------
@@ -59,13 +65,16 @@ def _as_payoffs(M, who):
         raise ValueError(f"{who}: payoffs must form a table (rows of equal length).")
     if not np.all(np.isfinite(arr)):
         raise ValueError(f"{who}: payoffs must be ordinary numbers (not infinite or blank).")
+    if np.any(np.abs(arr) > MAX_PAYOFF):
+        raise ValueError(f"{who}: keep every payoff {_RANGE}.")
     return arr
 
 
 def read_payoffs(row_texts, col_texts, row_names, col_names):
     """Read the app's payoff boxes (text, one per player per cell) into two
-    float tables. Refuses an empty box or a non-number with a message that
-    names the player and the cell, so the student knows which box to fix."""
+    float tables. Refuses an empty box, a non-number or a number beyond
+    MAX_PAYOFF with a message that names the player and the cell, so the
+    student knows which box to fix."""
     tables = []
     for who, texts in (("Row", row_texts), ("Column", col_texts)):
         table = []
@@ -82,6 +91,8 @@ def read_payoffs(row_texts, col_texts, row_names, col_names):
                     raise ValueError(f"{where} isn't a number: “{text}”.") from None
                 if not np.isfinite(x):
                     raise ValueError(f"{where} has to be an ordinary number, not “{text}”.")
+                if abs(x) > MAX_PAYOFF:
+                    raise ValueError(f"{where} is too big. Keep payoffs {_RANGE}.")
                 out.append(x)
             table.append(out)
         tables.append(np.array(table, dtype=float))
@@ -90,7 +101,7 @@ def read_payoffs(row_texts, col_texts, row_names, col_names):
 
 def payoff_text(x):
     """What a payoff box shows for x: the shortest text that read_payoffs reads
-    back as exactly x ("3", "2.5", "0.1", "12345678901", "1e+20"), so applying
+    back as exactly x ("3", "2.5", "0.1", "12345678901", "1e-07"), so applying
     the form again never changes a payoff."""
     s = repr(float(x))
     return s[:-2] if s.endswith(".0") else s
@@ -200,18 +211,25 @@ def _hold_down(M):
     M[i, j] is the punished player's payoff when they play i and the punisher
     plays j. The punisher picks a mixture q; the punished player answers with
     their best row. Variables (q_1..q_n, v): minimize v subject to
-    (M q)_i <= v for every row i, sum(q) = 1, q >= 0."""
+    (M q)_i <= v for every row i, sum(q) = 1, q >= 0.
+
+    The program is solved on the payoffs rescaled into [0, 1] and the value
+    mapped back. The solver's tolerances are absolute, so this keeps huge
+    and tiny payoffs as exact as ordinary ones; the best mixture q is the
+    same, since a positive rescaling of the payoffs doesn't change it."""
     from scipy.optimize import linprog
     m, n = M.shape
+    lo, hi = float(M.min()), float(M.max())
+    span = hi - lo if hi > lo else 1.0
     c = np.r_[np.zeros(n), 1.0]
-    A_ub = np.c_[M, -np.ones(m)]
+    A_ub = np.c_[(M - lo) / span, -np.ones(m)]
     res = linprog(c, A_ub=A_ub, b_ub=np.zeros(m), A_eq=[np.r_[np.ones(n), 0.0]], b_eq=[1.0],
                   bounds=[(0, None)] * n + [(None, None)], method="highs")
     if not res.success:                      # cannot happen for a finite matrix
         raise RuntimeError(f"minimax linear program failed: {res.message}")
     q = np.clip(res.x[:n], 0.0, None)
     q[q < 1e-12] = 0.0
-    return Minimax(float(res.x[n]), q / q.sum())
+    return Minimax(lo + span * float(res.x[n]), q / q.sum())
 
 
 def minimax_row(g):

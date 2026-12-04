@@ -58,6 +58,13 @@ def model_checks():
                 and raises(ValueError, rg.make_game, [[0, 0]] * 5, [[0, 0]] * 5))
     ok &= check("make_game rejects mismatched shapes",
                 raises(ValueError, rg.make_game, [[0, 0], [0, 0]], [[0, 0, 0], [0, 0, 0]]))
+    try:
+        rg.make_game([[1, 1e15], [0, 1]], [[0, 0], [0, 0]])
+        why = ""
+    except ValueError as exc:
+        why = str(exc)
+    ok &= check("make_game refuses a payoff beyond a trillion with a plain message",
+                why == "Row's payoffs: keep every payoff between −1,000,000,000,000 and 1,000,000,000,000.")
     g = rg.make_game([[1, 2], [3, 4]], [[0, 0], [0, 0]])
     ok &= check("make_game default names",
                 g.row_names == ("Row 1", "Row 2") and g.col_names == ("Col 1", "Col 2"))
@@ -251,6 +258,10 @@ def sustain_checks():
     dg = rg.analyze(DEGENERATE)
     ok &= check("degenerate game: both equilibrium cells need delta 0, continuum flagged",
                 dg.sustain[(0, 0)].delta == 0 and dg.sustain[(0, 1)].delta == 0 and dg.continuum)
+    big = rg.analyze(rg.make_game(2e11 * PD.A, 2e11 * PD.B))   # largest payoff 1e12, the cap
+    ok &= check("payoffs up to the cap (the PD x 2e11): (C, C) still needs delta 1/2, minimax values 2e11",
+                approx(big.sustain[(0, 0)].delta, .5) and approx(big.mm_row.value / 2e11, 1)
+                and approx(big.mm_col.value / 2e11, 1) and big.feasible.kind == "polygon")
     pt = rg.analyze(PREFERS_THREAT).sustain
     ok &= check("a threat the other player likes better than the cell is no threat: never sustained",
                 pt[(0, 0)].delta is None and pt[(1, 1)].delta == 0)
@@ -356,6 +367,13 @@ def entry_checks():
     ok &= check("infinity and NaN are refused",
                 "ordinary number" in message([["inf", "1"], ["1", "1"]], full)
                 and "ordinary number" in message(full, [["1", "nan"], ["1", "1"]]))
+    ok &= check("a payoff beyond a trillion is refused, naming the cell and the range",
+                message([["1", "1e15"], ["1", "1"]], full)
+                == "Row's payoff in (C, D) is too big. "
+                   "Keep payoffs between −1,000,000,000,000 and 1,000,000,000,000."
+                and "Column's payoff in (D, D) is too big" in message(full, [["1", "1"], ["1", "-1e15"]]))
+    ok &= check("a payoff of exactly a trillion either way is accepted",
+                message([["1e12", "-1000000000000"], ["1", "1"]], full) == "")
 
     # The form starts each box with payoff_text(x); pressing Apply again must
     # read back exactly the same game (so it keeps its payoffs and its name).
@@ -365,10 +383,11 @@ def entry_checks():
                                [[rg.payoff_text(g.B[i, j]) for j in range(n)] for i in range(m)],
                                g.row_names, g.col_names)
         return np.array_equal(A, g.A) and np.array_equal(B, g.B)
-    odd = rg.make_game([[12345678901, 0.1], [1e20, -1.5e-7]], [[1 / 3, -0.0], [2.675, 9007199254740993]])
+    odd = rg.make_game([[12345678901, 0.1], [999999999999.5, -1.5e-7]], [[1 / 3, -0.0], [2.675, 2**39 + 1]])
     rng = np.random.default_rng(11)
     floats = [rg.make_game(rng.normal(0, 1e3, (4, 4)), rng.normal(0, 1e-3, (4, 4))) for _ in range(20)]
-    ok &= check("payoff boxes round-trip exactly: the examples, 12345678901, 1e20, 1/3, 1.5e-7, 20 random float games",
+    ok &= check("payoff boxes round-trip exactly: the examples, 12345678901, 999999999999.5, 2^39 + 1, 1/3, "
+                "1.5e-7, 20 random float games",
                 all(round_trip(g) for g in [PD, MP, odd] + floats))
     ok &= check("payoff box text is plain: 3, 2.5, 0.1, -1, 12345678901 (no '.0', no rounding)",
                 [rg.payoff_text(v) for v in (3.0, 2.5, 0.1, -1, 12345678901)]

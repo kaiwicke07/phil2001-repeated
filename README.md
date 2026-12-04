@@ -15,7 +15,7 @@ Played once, most games have only a few stable outcomes. Played over and over by
 ## How to use it
 
 1. Open the app. It starts on the Prisoner's Dilemma.
-2. Choose a game. Pick one from the Example menu (the Prisoner's Dilemma or Matching Pennies), or set Rows and Columns and type your own payoffs. Each cell has two boxes: Row's payoff first, then Column's. Click Apply payoffs. If a box is empty or isn't a number, the app says which box and keeps the last good game.
+2. Choose a game. Pick one from the Example menu (the Prisoner's Dilemma or Matching Pennies), or set Rows and Columns and type your own payoffs. Each cell has two boxes: Row's payoff first, then Column's. Click Apply payoffs. If a box is empty, isn't a number, or is beyond a trillion either way, the app says which box and keeps the last good game.
 3. Choose a cell from the Cell menu next to the slider. The box below it gives the smallest δ that sustains that cell and the threat that holds it.
 4. Move the δ slider. The box says whether the chosen cell is sustained at that δ, and the chart fills in every cell that is.
 
