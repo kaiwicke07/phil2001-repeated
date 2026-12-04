@@ -77,7 +77,7 @@ The last one also tests δ = 0.49, where (C, C) must not be sustained. Other che
 
 ## Run it on your own computer
 
-You need Python 3.10 or newer. In a terminal, in this folder:
+You need Python 3.12 or newer (the version the deploy tests on). In a terminal, in this folder:
 
 ```
 pip install -r requirements-dev.txt
