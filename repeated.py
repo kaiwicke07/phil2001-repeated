@@ -16,6 +16,7 @@ shows about playing that game over and over:
 Read this file first; app.py only wires controls to these functions and
 plots.py only draws. tests.py checks every function against known results.
 """
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -434,11 +435,33 @@ def format_number(x):
 
 
 def format_delta(x):
-    """'0', '1/2 (0.50)', or '0.37' when there is no simple fraction."""
+    """The smallest delta as the readout shows it: '0', '1/2 (0.50)',
+    '1/3 (0.333)', or '0.372' when there is no simple fraction.
+
+    The decimal must never fall on the wrong side of a slider stop (0.00,
+    0.01, ..., 0.99), or the readout would say "Not sustained" at the very
+    number it shows. So two decimals are used only when they are exact or
+    round up, and stay below 1 (1/2 as 0.50, 2/3 as 0.67). A simple fraction
+    off the 0.01 grid gets three: k/d with d <= 12 is at least 1/1200 from
+    every stop, so rounding at three places never crosses one (1/3 as
+    0.333). Anything else is rounded UP at three places (0.3713 as 0.372),
+    with more places if that would print 1.000 (0.9995 stays 0.9995)."""
     if abs(x) <= 1e-9:
         return "0"
     f = nice_fraction(x)
-    return f"{f} ({x:.2f})" if f and "/" in f else f"{x:.2f}"
+    fraction = f if f and "/" in f else None
+    if x - 1e-9 <= round(x, 2) < 1:         # exact at two places, or rounds up
+        dec = f"{x:.2f}"
+    elif fraction:
+        dec = f"{x:.3f}"
+    else:
+        places = 3
+        up = math.ceil(x * 10**places - 1e-6) / 10**places
+        while up >= 1 and places < 9:
+            places += 1
+            up = math.ceil(x * 10**places - 1e-6) / 10**places
+        dec = f"{up:.{places}f}"
+    return f"{fraction} ({dec})" if fraction else dec
 
 
 # ---------------------------------------------------------------------------

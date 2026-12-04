@@ -101,8 +101,8 @@ def _(mo, rg):
 def _(mo):
     # δ has its own cell, apart from everything that changes with the game, so
     # the slider is made once and keeps its value when the game changes.
-    # (The value is printed by the controls cell, with two decimals like every
-    # other δ on the page; marimo's own would show 0.6.)
+    # (The value is printed by the controls cell with two decimals, the
+    # slider's step; marimo's own would show 0.6.)
     delta = mo.ui.slider(0, 0.99, step=0.01, value=0.60, show_value=False, debounce=True,
                          full_width=True, label="Discount factor δ")
     return (delta,)
@@ -348,6 +348,8 @@ def readout(an, cell, delta, mo, rg):
         _need = f"<dd class='figure'>{rg.format_delta(_s.delta)}</dd>"
         _why = (f"If either player deviates, both go back to {_threat} forever. "
                 "That is the threat that holds it.")
+        if _s.delta > delta.stop + 1e-9:    # sustained, but only above the slider's top
+            _why += f" The slider stops at {delta.stop:.2f}, below this δ."
     _status = (f"<span class='status'><span class='mark {'on' if _on else 'off'}'></span>"
                f"{'Sustained' if _on else 'Not sustained'}</span>")
     mo.Html(

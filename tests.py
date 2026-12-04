@@ -254,9 +254,33 @@ def sustain_checks():
     pt = rg.analyze(PREFERS_THREAT).sustain
     ok &= check("a threat the other player likes better than the cell is no threat: never sustained",
                 pt[(0, 0)].delta is None and pt[(1, 1)].delta == 0)
-    ok &= check("format_delta", rg.format_delta(.5) == "1/2 (0.50)" and rg.format_delta(0) == "0"
-                and rg.format_delta(0.3713) == "0.37" and rg.format_delta(2 / 3) == "2/3 (0.67)")
+    ok &= check("format_delta: 0, 1/2 (0.50), 2/3 (0.67), 1/3 (0.333), 0.504, 0.3713 as 0.372, 0.996",
+                rg.format_delta(0) == "0" and rg.format_delta(.5) == "1/2 (0.50)"
+                and rg.format_delta(2 / 3) == "2/3 (0.67)" and rg.format_delta(1 / 3) == "1/3 (0.333)"
+                and rg.format_delta(0.504) == "0.504" and rg.format_delta(0.3713) == "0.372"
+                and rg.format_delta(0.996) == "0.996")
     ok &= check("nice_fraction", rg.nice_fraction(.25) == "1/4" and rg.nice_fraction(0.3713) is None)
+
+    # The δ shown must agree with the slider: at every stop 0.00, 0.01, ..., 0.99
+    # the readout says Sustained exactly when the stop is at least the decimal shown.
+    def shown(x):
+        return float(rg.format_delta(x).split("(")[-1].rstrip(")"))
+    rng = np.random.default_rng(13)
+    values = ([float(v) for v in rng.uniform(0, 1, 2000)]
+              + [k / d for d in range(2, 13) for k in range(1, d)]
+              + [0.504, 0.5004, 0.996, 0.9995]
+              + [s / 100 + e for s in range(1, 100) for e in (-1e-7, 1e-7)])
+    stops = [round(k / 100, 2) for k in range(100)]
+    wrong = []
+    for x in values:
+        v = shown(x)
+        if any(rg.sustainable(rg.Sustain(x, None), s) != (s >= v - 1e-9) for s in stops):
+            wrong.append(x)
+    ok &= check(f"the δ shown agrees with the slider at every stop 0.00-0.99: {len(values)} values "
+                "(2000 seeded random, every k/d with d <= 12, 0.504, 0.5004, 0.996, 0.9995, "
+                "each stop ± 1e-7)", not wrong)
+    for x in wrong[:6]:
+        print(f"       {x!r} shows as {rg.format_delta(x)}")
 
     # scale and sign (Review Focus 3): A -> 1e4*A - 500 changes nothing
     rng = np.random.default_rng(11)
