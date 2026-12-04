@@ -27,7 +27,7 @@ Each point is one cell of the game, placed at its payoffs: Row's payoff across, 
 
 - The grey shape is the feasible set.
 - The dashed vertical line is Row's minimax value, and the dashed horizontal line is Column's.
-- A filled blue dot is a cell sustained at the slider's δ. A hollow grey ring is a cell that isn't.
+- A filled blue dot is a cell sustained at the slider's δ. A hollow grey ring is a cell that isn't. Cells with the same payoffs share one dot, filled if any of them is sustained; the chosen cell's dot shows that cell alone.
 - An open diamond is a one-shot Nash equilibrium. A mixed one can sit inside the grey shape, away from every cell.
 - The large black ring is the cell picked in the Cell menu.
 
@@ -49,7 +49,7 @@ A cell is *sustained by going back to the one-shot equilibrium forever* when the
 
 ## How the app finds the smallest δ
 
-For the chosen cell, the app tries every one-shot equilibrium of the game as the threat, mixed ones included. It uses the one that needs the least patience and shows the smallest δ that threat needs. The cell counts as sustained at a δ exactly when that δ is at least the smallest δ: (C, C) is sustained at 0.50 and not at 0.49. The decimal shown never rounds down past a slider stop. When the smallest δ falls between two stops it gets a third decimal, rounded up if need be, so 1/3 shows as 1/3 (0.333): Not sustained at 0.33, Sustained at 0.34. Every slider stop at or above the decimal shown sustains the cell, and every stop below it doesn't. A cell that is itself a one-shot equilibrium, like (D, D), needs δ = 0.
+For the chosen cell, the app tries, as the threat, every one-shot equilibrium it lists, mixed ones included. It uses the one that needs the least patience and shows the smallest δ that threat needs. The cell counts as sustained at a δ exactly when that δ is at least the smallest δ: (C, C) is sustained at 0.50 and not at 0.49. The decimal shown never rounds down past a slider stop. When the smallest δ falls between two stops it gets a third decimal, rounded up if need be, so 1/3 shows as 1/3 (0.333): Not sustained at 0.33, Sustained at 0.34. Every slider stop at or above the decimal shown sustains the cell, and every stop below it doesn't. A cell that is itself a one-shot equilibrium, like (D, D), needs δ = 0.
 
 The app says Never when no one-shot equilibrium works as a threat. In the Prisoner's Dilemma, (D, C) pays Column 0, and going back to (D, D) would pay Column 1, so the threat holds nothing over Column: switching to D pays 1 now and 1 in every round after. Every cell of Matching Pennies shows Never for the same reason: in each one a player gets −1, and the 50/50 equilibrium would pay them 0. A threat also doesn't count when a player likes it better than the cell, since a patient player would then deviate on purpose to set it off.
 
@@ -100,7 +100,7 @@ python check_browser.py  # builds the browser version and checks it in Chrome
 - `tests.py`: the checks, Prof. Smead's included.
 - `check_browser.py`: builds the browser version, opens it in Chrome and checks that the chart and readouts appear with no errors.
 - `requirements-dev.txt`: the Python packages for the tests and the browser check.
-- `.github/workflows/deploy.yml`: on each push to main, runs the tests, builds the browser version and publishes it on GitHub Pages.
+- `.github/workflows/deploy.yml`: on each push to main, runs the tests and every cell of the app, builds the browser version and publishes it on GitHub Pages.
 - `LICENSE`: the MIT license.
 - `docs/`: the screenshot above, plus the design and build plan the app was made from (in `docs/superpowers/`).
 

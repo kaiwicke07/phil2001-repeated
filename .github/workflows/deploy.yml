@@ -14,9 +14,10 @@ permissions:
   pages: write
   id-token: write
 
+# One deploy at a time; a newer push waits rather than cutting a deploy off.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -34,6 +35,10 @@ jobs:
         run: pip install quantecon || true
       - name: Run the model tests
         run: python tests.py          # a failing model must not reach students
+      - name: Run every cell of the app
+        # Runs app.py once in ordinary Python. marimo exits non-zero if any
+        # cell raises, so a broken screen never reaches students either.
+        run: python -m marimo export html app.py -o /tmp/app-cells.html
       - name: Build the WASM app
         run: python -m marimo export html-wasm app.py -o site --mode run
 

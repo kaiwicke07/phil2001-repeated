@@ -156,8 +156,10 @@ def resize(g, m, n):
 
 
 def _scale(g):
-    """A typical payoff size, used to make tolerances scale-free."""
-    return max(1.0, float(np.abs(g.A).max()), float(np.abs(g.B).max()))
+    """The largest payoff size (1 when every payoff is 0), used to make
+    tolerances scale-free: a game and the same game times 1e-10 or 1e10
+    get the same answers."""
+    return max(float(np.abs(g.A).max()), float(np.abs(g.B).max())) or 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -178,19 +180,23 @@ def feasible_set(g):
     It is the convex hull of the cell payoff points. scipy's ConvexHull needs a
     2-D cloud, so the degenerate shapes are handled first: all points equal (a
     single point) and all points on one line (a segment, e.g. Matching Pennies,
-    whose four cells sit on just two points)."""
-    pts = np.column_stack([g.A.ravel(), g.B.ravel()])
-    tol = 1e-9 * _scale(g)
-    uniq = np.unique(np.round(pts / tol) * tol, axis=0)
+    whose four cells sit on just two points).
+
+    The work is done on the points divided by the largest payoff size, so
+    they lie in [-1, 1] and one tolerance fits every game, huge or tiny; the
+    vertices are scaled back at the end."""
+    size = _scale(g)
+    pts = np.column_stack([g.A.ravel(), g.B.ravel()]) / size
+    uniq = np.unique(np.round(pts / 1e-9) * 1e-9, axis=0)
     if len(uniq) == 1:
-        return FeasibleSet("point", uniq)
+        return FeasibleSet("point", uniq * size)
     centered = uniq - uniq.mean(axis=0)
     _, sing, vt = np.linalg.svd(centered, full_matrices=False)
-    if len(sing) < 2 or sing[1] <= 1e-9 * max(1.0, sing[0]):
+    if len(sing) < 2 or sing[1] <= 1e-9 * sing[0]:   # (sing[0] > 0: the points differ)
         t = centered @ vt[0]                 # position along the line
-        return FeasibleSet("segment", uniq[[int(np.argmin(t)), int(np.argmax(t))]])
+        return FeasibleSet("segment", uniq[[int(np.argmin(t)), int(np.argmax(t))]] * size)
     hull = ConvexHull(uniq)
-    return FeasibleSet("polygon", uniq[hull.vertices])
+    return FeasibleSet("polygon", uniq[hull.vertices] * size)
 
 
 # ---------------------------------------------------------------------------
@@ -243,7 +249,15 @@ def minimax_col(g):
 
 
 def _percent(x):
+    """A mixture weight as a percent: '50%', '33.3%'. A weight that is not 0
+    or 1 but would print as 0.0% or 100.0% says 'under 0.1%' or 'over 99.9%'
+    instead, so a real mixture never reads like a pure strategy. (1e-7
+    percent is describe_mix's tolerance of 1e-9.)"""
     pct = 100.0 * x
+    if 1e-7 < pct < 0.05:
+        return "under 0.1%"
+    if 99.95 <= pct < 100 - 1e-7:
+        return "over 99.9%"
     return f"{round(pct)}%" if abs(pct - round(pct)) < 1e-6 else f"{pct:.1f}%"
 
 

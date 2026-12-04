@@ -88,7 +88,7 @@ def run_checks(url):
             page.get_by_text("Smallest δ").first.wait_for(timeout=BOOT_MS)
             loaded, why = True, ""
         except Exception as err:
-            loaded, why = False, f"{type(err).__name__}: {str(err).splitlines()[0]}"
+            loaded, why = False, f"{type(err).__name__}: {(str(err).splitlines() or [''])[0]}"
         page.wait_for_timeout(1500)       # let any late console messages arrive
 
         ok = check("the chart appears", loaded and page.locator('[data-cell-name="chart"] img').count() > 0, why)
@@ -97,11 +97,21 @@ def run_checks(url):
                     not problems, " | ".join(problems[:3])[:300])
         ok &= check("the three Geist font files are served",
                     all(font_files.get(f) == 200 for f in FONTS), str(font_files))
+        # The page's font really loaded. (getComputedStyle would name Geist
+        # whether or not it arrived. document.fonts.check() is true only when
+        # the Geist faces it needs are loaded, but also when no Geist face is
+        # declared at all, so a loaded Geist face is required too.)
+        name = "the page's Geist font loaded"
         if loaded:
-            font = page.evaluate("() => getComputedStyle(document.body).fontFamily")
-            ok &= check("the page body's font is Geist", "Geist" in font, font)
+            font = page.evaluate("""async () => {
+                await document.fonts.ready;
+                const geist = [...document.fonts].filter(f => f.family.replace(/["']/g, "") === "Geist");
+                return {declared: geist.length, loaded: geist.filter(f => f.status === "loaded").length,
+                        check: document.fonts.check("14px Geist")};
+            }""")
+            ok &= check(name, font["loaded"] > 0 and font["check"], str(font))
         else:
-            ok &= check("the page body's font is Geist", False, why or "page never finished loading")
+            ok &= check(name, False, why or "page never finished loading")
         browser.close()
     return ok
 

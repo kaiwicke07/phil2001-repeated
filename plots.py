@@ -357,7 +357,9 @@ def _limits(values, frac):
 
 def payoff_chart(an, delta, chosen, compact=False):
     """The payoff picture for an Analysis, with cells sustained at delta filled
-    in and the chosen (i, j) cell ringed. compact=True draws the same chart
+    in and the chosen (i, j) cell ringed. Cells that share a spot share a dot,
+    filled if any of them is sustained, except that the chosen cell's dot
+    shows the chosen cell's own status. compact=True draws the same chart
     narrower, for a phone screen: the text keeps its size, so it is larger
     next to the plot, and the legend takes two columns.
 
@@ -431,12 +433,19 @@ def _chart(an, delta, chosen, compact):
                 marker="D", markersize=DIAMOND, markerfacecolor=SURFACE, markeredgecolor=EQUILIBRIUM,
                 markeredgewidth=EDGE_DIAMOND, zorder=3)
 
-    # cells: hollow when not sustained, filled when sustained (drawn last, on top)
+    # cells: hollow when not sustained, filled when sustained (drawn last, on top).
+    # Cells on one spot share a dot, filled if any of them is sustained; the
+    # chosen cell's dot shows the chosen cell alone, so it always agrees with
+    # the readout under the chart.
+    ci, cj = chosen
     groups = _groups(an)
-    off = [(x, y) for x, y, cells in groups
-           if not any(rg.sustainable(an.sustain[c], delta) for c in cells)]
-    on = [(x, y) for x, y, cells in groups
-          if any(rg.sustainable(an.sustain[c], delta) for c in cells)]
+
+    def filled(cells):
+        if (ci, cj) in cells:
+            return rg.sustainable(an.sustain[(ci, cj)], delta)
+        return any(rg.sustainable(an.sustain[c], delta) for c in cells)
+    off = [(x, y) for x, y, cells in groups if not filled(cells)]
+    on = [(x, y) for x, y, cells in groups if filled(cells)]
     if off:
         ax.plot(*zip(*off), linestyle="none", marker="o", markersize=DOT_OFF,
                 markerfacecolor=SURFACE, markeredgecolor=NOT_SUSTAINED, markeredgewidth=EDGE_OFF, zorder=4)
@@ -445,7 +454,6 @@ def _chart(an, delta, chosen, compact):
                 markerfacecolor=SUSTAINED, markeredgecolor=SURFACE, markeredgewidth=EDGE_ON, zorder=4)
 
     # the chosen cell
-    ci, cj = chosen
     cx, cy = float(g.A[ci, cj]), float(g.B[ci, cj])
     ax.plot([cx], [cy], marker="o", markersize=RING, markerfacecolor="none",
             markeredgecolor=INK, markeredgewidth=EDGE_RING, zorder=5)

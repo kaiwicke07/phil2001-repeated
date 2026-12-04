@@ -133,6 +133,11 @@ def minimax_checks():
                 rg.describe_mix(("Heads", "Tails"), np.array([.5, .5])) == "Heads 50%, Tails 50%")
     ok &= check("describe_mix: drops zero entries, keeps a needed decimal",
                 rg.describe_mix(("a", "b", "c"), np.array([1 / 3, 0, 2 / 3])) == "a 33.3%, c 66.7%")
+    ok &= check("describe_mix: a real but tiny weight says under 0.1% / over 99.9%, not 0.0% / 100.0%",
+                rg.describe_mix(("Row 1", "Row 2"), np.array([1 - 5e-7, 5e-7]))
+                == "Row 1 over 99.9%, Row 2 under 0.1%"
+                and rg.describe_mix(("a", "b", "c"), np.array([.5, .5 - 5e-9, 5e-9]))
+                == "a 50%, b 50%, c under 0.1%")
 
     rng = np.random.default_rng(2026)
     agree = True
@@ -262,6 +267,13 @@ def sustain_checks():
     ok &= check("payoffs up to the cap (the PD x 2e11): (C, C) still needs delta 1/2, minimax values 2e11",
                 approx(big.sustain[(0, 0)].delta, .5) and approx(big.mm_row.value / 2e11, 1)
                 and approx(big.mm_col.value / 2e11, 1) and big.feasible.kind == "polygon")
+    tiny = rg.analyze(rg.make_game(1e-10 * PD.A, 1e-10 * PD.B))
+    ok &= check("tiny payoffs (the PD x 1e-10): (C, C) still needs delta 1/2, the feasible set is a polygon, "
+                "minimax values 1e-10",
+                tiny.sustain[(0, 0)].delta is not None and approx(tiny.sustain[(0, 0)].delta, .5)
+                and tiny.feasible.kind == "polygon" and len(tiny.feasible.vertices) == 4
+                and approx(tiny.mm_row.value / 1e-10, 1) and approx(tiny.mm_col.value / 1e-10, 1)
+                and len(tiny.equilibria) == 1 and not tiny.continuum)
     pt = rg.analyze(PREFERS_THREAT).sustain
     ok &= check("a threat the other player likes better than the cell is no threat: never sustained",
                 pt[(0, 0)].delta is None and pt[(1, 1)].delta == 0)
@@ -293,19 +305,22 @@ def sustain_checks():
     for x in wrong[:6]:
         print(f"       {x!r} shows as {rg.format_delta(x)}")
 
-    # scale and sign (Review Focus 3): A -> 1e4*A - 500 changes nothing
+    # scale and sign (Review Focus 3): A -> 1e4*A - 500, or A -> 1e-10*A, changes nothing
     rng = np.random.default_rng(11)
     games = [PD, STAG_HUNT] + [_random_game(rng) for _ in range(50)]
     same = True
     for g in games:
-        h = rg.make_game(1e4 * g.A - 500, 1e4 * g.B - 500)
-        e1, e2 = rg.nash_equilibria(g), rg.nash_equilibria(h)
-        same &= [_eq_key(x.p, x.q) for x in e1] == [_eq_key(x.p, x.q) for x in e2]
-        s1, s2 = rg.analyze(g).sustain, rg.analyze(h).sustain
-        for cell in s1:
-            d1, d2 = s1[cell].delta, s2[cell].delta
-            same &= (d1 is None and d2 is None) or (d1 is not None and d2 is not None and approx(d1, d2, 1e-7))
-    ok &= check("rescaling and shifting payoffs (x1e4, -500) leaves equilibria and every delta unchanged", same)
+        a1 = rg.analyze(g)
+        for k, shift in ((1e4, -500), (1e-10, 0)):
+            h = rg.make_game(k * g.A + shift, k * g.B + shift)
+            a2 = rg.analyze(h)
+            same &= [_eq_key(x.p, x.q) for x in a1.equilibria] == [_eq_key(x.p, x.q) for x in a2.equilibria]
+            same &= a1.feasible.kind == a2.feasible.kind and a1.continuum == a2.continuum
+            for cell in a1.sustain:
+                d1, d2 = a1.sustain[cell].delta, a2.sustain[cell].delta
+                same &= (d1 is None and d2 is None) or (d1 is not None and d2 is not None and approx(d1, d2, 1e-7))
+    ok &= check("rescaling and shifting payoffs (x1e4 - 500, and x1e-10) leaves equilibria, the feasible set's "
+                "shape and every delta unchanged", same)
 
     # the definition, on seeded random games: from delta* up the threat works; from just below, none does
     rng = np.random.default_rng(5)
@@ -401,6 +416,7 @@ def entry_checks():
 def plot_checks():
     import matplotlib
     matplotlib.use("Agg")
+    import matplotlib.colors
     import matplotlib.figure
     import matplotlib.text
     import matplotlib.pyplot as plt
@@ -497,6 +513,27 @@ def plot_checks():
     ok &= check("phone chart draws: Matching Pennies, 3x3 zeros, 10 seeded random 4x4 games", drew)
     ok &= check("a crowded chart may leave a label off, but never the chosen cell's: the same 12 games",
                 chosen_drawn)
+
+    # Cells on one spot share a dot, filled if any of them is sustained; but
+    # the chosen cell's dot shows the chosen cell's own status, so the ring
+    # never sits on a blue dot while the readout says "Not sustained".
+    def filled(fig):
+        return {(float(x), float(y)) for line in fig.axes[0].get_lines()
+                if line.get_marker() == "o"
+                and matplotlib.colors.same_color(line.get_markerfacecolor(), plots.SUSTAINED)
+                for x, y in zip(line.get_xdata(), line.get_ydata())}
+    pd3 = rg.analyze(rg.resize(PD, 3, 3))   # five cells at (0, 0); only (Row 3, Col 3) is sustained
+    agree, shared = True, {}
+    for cell in pd3.sustain:
+        fig = plots.payoff_chart(pd3, 0.6, cell)
+        dots = filled(fig)
+        plt.close(fig)
+        point = (float(pd3.game.A[cell]), float(pd3.game.B[cell]))
+        agree &= (point in dots) == rg.sustainable(pd3.sustain[cell], 0.6)
+        shared[cell] = (0.0, 0.0) in dots
+    ok &= check("the chosen cell's dot is filled exactly when the chosen cell is sustained: "
+                "every cell of the PD resized to 3x3",
+                agree and not shared[(0, 2)] and shared[(2, 2)] and shared[(0, 0)])
     big = rg.make_game(1e6 * PD.A, -1e6 * PD.B)
     fig = plots.payoff_chart(rg.analyze(big), 0.6, (0, 0))
     ok &= check("huge and negative payoffs draw", isinstance(fig, matplotlib.figure.Figure))
