@@ -1,0 +1,68 @@
+name: Deploy analyzer to GitHub Pages
+
+# Builds the app to a browser-only (WebAssembly) page and publishes it to
+# GitHub Pages on every push to main. Students open the Pages URL; nothing to
+# install.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install build deps
+        # marimo is pinned: style.css depends on the page markup of 0.26.
+        # uv is required by marimo's html-wasm export.
+        run: pip install marimo==0.26.0 numpy scipy matplotlib nashpy uv
+      - name: Install quantecon (optional cross-check)
+        run: pip install quantecon || true
+      - name: Run the model tests
+        run: python tests.py          # a failing model must not reach students
+      - name: Build the WASM app
+        run: python -m marimo export html-wasm app.py -o site --mode run
+
+      # REQUIRED. marimo bundles the notebook, not the modules it imports, so
+      # repeated.py and plots.py are absent from site/ and the page would stay
+      # blank. app.py fetches them, and the Geist fonts, from beside index.html.
+      - name: Copy the modules and fonts next to index.html
+        run: |
+          cp repeated.py plots.py site/
+          cp -r fonts site/
+          rm -f site/CLAUDE.md
+
+      - name: Fail if modules or fonts are missing
+        run: |
+          for f in repeated.py plots.py fonts/Geist-Regular.ttf fonts/Geist-Medium.ttf fonts/Geist-SemiBold.ttf; do
+            test -s "site/$f" || { echo "missing site/$f"; exit 1; }
+          done
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
