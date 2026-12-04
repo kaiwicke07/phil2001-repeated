@@ -25,9 +25,11 @@ from scipy.spatial import ConvexHull
 
 MIN_SIZE, MAX_SIZE = 2, 4      # strategies per player the app supports
 # Payoffs are kept within a trillion either way: far beyond any game in the
-# course, and it keeps every number the app prints readable (a 1e300 payoff
-# would print as 300 digits) and every calculation well inside what floating
-# point handles.
+# course, and enough to keep the minimax solver and the hull routine within
+# range, so the page never breaks (and no payoff prints as 300 digits). It
+# doesn't make every game exact: tolerances scale with the largest payoff, so
+# a game with a huge common offset and tiny differences can still lose
+# precision (the PD plus 1e10 shows (C, C) at delta 0).
 MAX_PAYOFF = 1e12
 _RANGE = f"between −{MAX_PAYOFF:,.0f} and {MAX_PAYOFF:,.0f}"
 
