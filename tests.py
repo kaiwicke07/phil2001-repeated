@@ -331,6 +331,26 @@ def entry_checks():
     ok &= check("infinity and NaN are refused",
                 "ordinary number" in message([["inf", "1"], ["1", "1"]], full)
                 and "ordinary number" in message(full, [["1", "nan"], ["1", "1"]]))
+
+    # The form starts each box with payoff_text(x); pressing Apply again must
+    # read back exactly the same game (so it keeps its payoffs and its name).
+    def round_trip(g):
+        m, n = g.shape
+        A, B = rg.read_payoffs([[rg.payoff_text(g.A[i, j]) for j in range(n)] for i in range(m)],
+                               [[rg.payoff_text(g.B[i, j]) for j in range(n)] for i in range(m)],
+                               g.row_names, g.col_names)
+        return np.array_equal(A, g.A) and np.array_equal(B, g.B)
+    odd = rg.make_game([[12345678901, 0.1], [1e20, -1.5e-7]], [[1 / 3, -0.0], [2.675, 9007199254740993]])
+    rng = np.random.default_rng(11)
+    floats = [rg.make_game(rng.normal(0, 1e3, (4, 4)), rng.normal(0, 1e-3, (4, 4))) for _ in range(20)]
+    ok &= check("payoff boxes round-trip exactly: the examples, 12345678901, 1e20, 1/3, 1.5e-7, 20 random float games",
+                all(round_trip(g) for g in [PD, MP, odd] + floats))
+    ok &= check("payoff box text is plain: 3, 2.5, 0.1, -1, 12345678901 (no '.0', no rounding)",
+                [rg.payoff_text(v) for v in (3.0, 2.5, 0.1, -1, 12345678901)]
+                == ["3", "2.5", "0.1", "-1", "12345678901"])
+    ok &= check("numbers print as 3, 2.5, −1.33, 3,000,000 and a tiny negative as 0",
+                [rg.format_number(v) for v in (3.0, 2.5, -4 / 3, 3e6, -0.001, -2)]
+                == ["3", "2.5", "−1.33", "3,000,000", "0", "−2"])
     return ok
 
 

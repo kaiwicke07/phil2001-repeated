@@ -152,7 +152,7 @@ def _(get_game, mo, np, rg, set_game):
 
 
     def _box(x):
-        return mo.ui.text(value=f"{float(x):.10g}")
+        return mo.ui.text(value=rg.payoff_text(x))   # reads back as exactly x
 
 
     def _read(values):
@@ -201,16 +201,6 @@ def _(get_game, rg):
 
 
 @app.cell
-def _():
-    def num(x):
-        """A payoff as the chart prints it: 3, 2.5, −1.33."""
-        x = float(x)
-        s = f"{round(x)}" if abs(x - round(x)) < 1e-9 else f"{x:.2f}".rstrip("0").rstrip(".")
-        return s.replace("-", "−")
-    return (num,)
-
-
-@app.cell
 def game_panel(cols, example, mo, payoff_form, rows):
     mo.Html(
         f"""
@@ -226,11 +216,11 @@ def game_panel(cols, example, mo, payoff_form, rows):
 
 
 @app.cell
-def facts(an, mo, num, rg):
+def facts(an, mo, rg):
     _g = an.game
     _minimax = "".join(
         f"<tr><th scope='row'>{who}<span class='sub'>{other} can hold {who} to this by playing "
-        f"{rg.describe_mix(names, mm.punisher_mix)}</span></th><td class='num'>{num(mm.value)}</td></tr>"
+        f"{rg.describe_mix(names, mm.punisher_mix)}</span></th><td class='num'>{rg.format_number(mm.value)}</td></tr>"
         for who, other, mm, names in (("Row", "Column", an.mm_row, _g.col_names),
                                       ("Column", "Row", an.mm_col, _g.row_names)))
 
@@ -243,8 +233,8 @@ def facts(an, mo, num, rg):
 
 
     _equilibria = "".join(
-        f"<tr><th scope='row'>{_name(e)}</th><td class='num'>{num(e.u1)}</td>"
-        f"<td class='num'>{num(e.u2)}</td></tr>"
+        f"<tr><th scope='row'>{_name(e)}</th><td class='num'>{rg.format_number(e.u1)}</td>"
+        f"<td class='num'>{rg.format_number(e.u2)}</td></tr>"
         for e in an.equilibria)
     _note = ("<p class='note'>This game has infinitely many one-shot equilibria. The list shows the "
              "end points; the smallest δ already takes the rest into account.</p>"
@@ -316,7 +306,7 @@ def controls(delta, get_game, mo, picked, rg):
 
 
 @app.cell
-def readout(an, cell, delta, mo, num, rg):
+def readout(an, cell, delta, mo, rg):
     _g = an.game
     _i, _j = cell.value
     _s = an.sustain[(_i, _j)]
@@ -341,7 +331,7 @@ def readout(an, cell, delta, mo, num, rg):
     mo.Html(
         f"""
         <section class="card readout" aria-label="The chosen cell">
-          <p class="lead">{_label} pays Row {num(_g.A[_i, _j])} and Column {num(_g.B[_i, _j])}.</p>
+          <p class="lead">{_label} pays Row {rg.format_number(_g.A[_i, _j])} and Column {rg.format_number(_g.B[_i, _j])}.</p>
           <dl class="figures">
             <div><dt>Smallest δ that sustains it</dt>{_need}</div>
             <div><dt>At δ = {delta.value:.2f}</dt><dd>{_status}</dd></div>

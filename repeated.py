@@ -87,6 +87,14 @@ def read_payoffs(row_texts, col_texts, row_names, col_names):
     return tables[0], tables[1]
 
 
+def payoff_text(x):
+    """What a payoff box shows for x: the shortest text that read_payoffs reads
+    back as exactly x ("3", "2.5", "0.1", "12345678901", "1e+20"), so applying
+    the form again never changes a payoff."""
+    s = repr(float(x))
+    return s[:-2] if s.endswith(".0") else s
+
+
 def make_game(A, B, row_names=None, col_names=None, name=""):
     """Build a Game, checking the input. Raises ValueError with a plain message."""
     A = _as_payoffs(A, "Row's payoffs")
@@ -410,6 +418,19 @@ def nice_fraction(x, max_den=12, tol=1e-9):
     if abs(float(f) - x) > tol:
         return None
     return str(f.numerator) if f.denominator == 1 else f"{f.numerator}/{f.denominator}"
+
+
+def format_number(x):
+    """A payoff or minimax value as the app and the chart print it: 3, 2.5,
+    −1.33 (true minus sign, at most 2 decimals), 3,000,000."""
+    x = float(x)
+    if abs(x - round(x)) <= 1e-9 * max(1.0, abs(x)):
+        s = f"{int(round(x)):,}"
+    else:
+        s = f"{x:,.2f}".rstrip("0").rstrip(".")
+    if s == "-0":                     # a tiny negative number rounds to plain 0
+        s = "0"
+    return s.replace("-", "−")
 
 
 def format_delta(x):

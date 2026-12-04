@@ -53,25 +53,15 @@ if _fonts.is_dir() and any(_fonts.glob("*.ttf")):
 # Numbers
 # ---------------------------------------------------------------------------
 
-def _num(x):
-    """3, 2.5, -1.33 (true minus sign), 3,000,000."""
-    x = float(x)
-    if abs(x - round(x)) <= 1e-9 * max(1.0, abs(x)):
-        s = f"{int(round(x)):,}"
-    else:
-        s = f"{x:,.2f}".rstrip("0").rstrip(".")
-    return s.replace("-", "−")
-
-
 def _tick_formatter(limit):
     """Full numbers under 10,000; 10K / 2.5M style on an axis that reaches it."""
     def fmt(v, _pos):
         if limit < 1e4:
-            return _num(v)
+            return rg.format_number(v)
         for size, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
             if abs(v) >= size:
-                return _num(v / size) + suffix
-        return _num(v)
+                return rg.format_number(v / size) + suffix
+        return rg.format_number(v)
     return FuncFormatter(fmt)
 
 
@@ -322,12 +312,12 @@ def _place_tags(fig, ax, an, obstacles):
                  bbox=dict(boxstyle="square,pad=0.15", facecolor=SURFACE, edgecolor="none", alpha=0.9))
     v_row, v_col = an.mm_row.value, an.mm_col.value
     tags = [
-        (f"Row's minimax {_num(v_row)}", [
+        (f"Row's minimax {rg.format_number(v_row)}", [
             ((v_row, 1), ("data", "axes fraction"), (5, -4), "left", "top"),
             ((v_row, 1), ("data", "axes fraction"), (-5, -4), "right", "top"),
             ((v_row, 0), ("data", "axes fraction"), (5, 4), "left", "bottom"),
             ((v_row, 0), ("data", "axes fraction"), (-5, 4), "right", "bottom")]),
-        (f"Column's minimax {_num(v_col)}", [
+        (f"Column's minimax {rg.format_number(v_col)}", [
             ((1, v_col), ("axes fraction", "data"), (-4, 5), "right", "bottom"),
             ((1, v_col), ("axes fraction", "data"), (-4, -5), "right", "top"),
             ((0, v_col), ("axes fraction", "data"), (4, 5), "left", "bottom"),
