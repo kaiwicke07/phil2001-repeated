@@ -2,9 +2,9 @@
   style.css: the look of the Repeated-Game Analyzer.
 
   Plain on purpose: a stone page, white cards, ink text, one typeface (Geist,
-  the same face as the chart). The chrome has no colour; the only hue on the
-  screen is the chart's blue for "sustained", repeated once in the readout
-  where it means the same thing.
+  the same face as the chart). The chrome has no colour; the only hues on the
+  screen are the chart's blue for "sustained", repeated once in the readout
+  where it means the same thing, and red for a refused Apply's message.
 
   How it hooks into marimo (0.26): every cell's output sits in
   `.marimo-cell[data-cell-name="<cell function name>"]`, one after another
@@ -12,6 +12,12 @@
   cells run down the right; on a phone they stack. If marimo's markup ever
   changes, the selectors below stop matching and the cells simply stack in
   file order, which still reads correctly.
+
+  The page-level rules (ground colour, page font, the column, the cell
+  layout) apply only where marimo marks the cells `.published`: `marimo run`
+  and the web build. In `marimo edit` the editor keeps marimo's own look and
+  code font; only the app's own pieces (the cards, the table, the controls)
+  are styled there.
 
   marimo draws its controls (menus, slider, text boxes, the Apply button)
   inside shadow roots and copies this stylesheet into each one, so the
@@ -32,38 +38,43 @@
   --rg-primary: #141414;       /* the one filled button */
   --rg-sustained: #2463c4;     /* plots.SUSTAINED */
   --rg-not-sustained: #8c8980; /* plots.NOT_SUSTAINED */
+  --rg-error: #c4242a;         /* a refused Apply; 5.8:1 on white */
   --rg-radius-card: 8px;
   --rg-radius-control: 6px;
   --rg-gap: 16px;
   --rg-pad: 20px;
   --rg-left: 420px;            /* the game column on a laptop */
   --rg-font: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-
-  /* marimo's own font tokens, so its controls use the page face too */
-  --marimo-text-font: var(--rg-font);
-  --marimo-heading-font: var(--rg-font);
-  --marimo-monospace-font: var(--rg-font);
 }
 
 /* ------------------------------------------------------------------ page */
 
-html, body, #App {
+/* (run mode only, see the top of this file) */
+:root:has(.marimo-cell.published) {
+  /* marimo's own font tokens, so its controls use the page face too */
+  --marimo-text-font: var(--rg-font);
+  --marimo-heading-font: var(--rg-font);
+}
+
+:root:has(.marimo-cell.published),
+:root:has(.marimo-cell.published) body,
+:root:has(.marimo-cell.published) #App {
   background: var(--rg-ground);
 }
 
-#App {
+:root:has(.marimo-cell.published) #App {
   color: var(--rg-text);
   font-size: 14px; line-height: 20px; font-family: var(--rg-font);
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: #dedcd8; color: var(--rg-text); }
+:root:has(.marimo-cell.published) ::selection { background: #dedcd8; color: var(--rg-text); }
 
 /* marimo's outer padding and top spacer give way to the column below */
-#App > div { padding: 0; }
+:root:has(.marimo-cell.published) #App > div { padding: 0; }
 
 /* the column of cells: about 1100px, centred, header straight on the ground */
-#App div:has(> .marimo-cell[data-cell-name]) {
+#App div:has(> .marimo-cell.published[data-cell-name]) {
   box-sizing: content-box;
   max-width: 1100px;
   margin: 0 auto;
@@ -71,21 +82,21 @@ html, body, #App {
 }
 
 /* cells lose marimo's white panels and spacing; the cards below carry the look */
-#App .marimo-cell[data-cell-name] {
+#App .marimo-cell.published[data-cell-name] {
   width: auto;
   background: none;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
-#App .marimo-cell[data-cell-name] .output-area { padding: 0; clear: none; }
-#App .marimo-cell[data-cell-name] .output-area .output { margin: 0; }
+#App .marimo-cell.published[data-cell-name] .output-area { padding: 0; clear: none; }
+#App .marimo-cell.published[data-cell-name] .output-area .output { margin: 0; }
 
 /* marimo's floating outline of headings: this is one screen, it has no use */
-div.fixed[class*="top-[25vh]"] { display: none !important; }
+:root:has(.marimo-cell.published) div.fixed[class*="top-[25vh]"] { display: none !important; }
 
-#App .marimo-cell:is([data-cell-name="game_panel"], [data-cell-name="facts"],
-                    [data-cell-name="controls"], [data-cell-name="readout"]) {
+#App .marimo-cell.published:is([data-cell-name="game_panel"], [data-cell-name="facts"],
+                              [data-cell-name="controls"], [data-cell-name="readout"]) {
   margin-bottom: var(--rg-gap);
 }
 
@@ -93,22 +104,22 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
 
 /* Phone and tablet: one column in file order, with the facts moved after
    the readout so the chart comes straight after the game. */
-#App .marimo-cell[data-cell-name="header"] { margin-bottom: 20px; }
-#App .marimo-cell[data-cell-name="facts"] { order: 1; }
+#App .marimo-cell.published[data-cell-name="header"] { margin-bottom: 20px; }
+#App .marimo-cell.published[data-cell-name="facts"] { order: 1; }
 
 /* Laptop: the game and the facts float down the left; the chart, the slider,
    the cell picker and the readout run down the right beside them. Floats
    (not a grid) so the two columns don't share row heights. */
 @media (min-width: 900px) {
-  #App div:has(> .marimo-cell[data-cell-name="chart"]) { display: flow-root; }
-  #App .marimo-cell[data-cell-name="header"] { margin-bottom: 24px; }
-  #App .marimo-cell:is([data-cell-name="game_panel"], [data-cell-name="facts"]) {
+  #App div:has(> .marimo-cell.published[data-cell-name="chart"]) { display: flow-root; }
+  #App .marimo-cell.published[data-cell-name="header"] { margin-bottom: 24px; }
+  #App .marimo-cell.published:is([data-cell-name="game_panel"], [data-cell-name="facts"]) {
     float: left;
     clear: left;
     width: var(--rg-left);
   }
-  #App .marimo-cell:is([data-cell-name="chart"], [data-cell-name="chart_phone"],
-                      [data-cell-name="controls"], [data-cell-name="readout"]) {
+  #App .marimo-cell.published:is([data-cell-name="chart"], [data-cell-name="chart_phone"],
+                                [data-cell-name="controls"], [data-cell-name="readout"]) {
     margin-left: calc(var(--rg-left) + var(--rg-gap));
   }
 }
@@ -218,6 +229,16 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
 .payoffs .pair > :last-child { --rg-corners: 0 6px 6px 0; }
 .payoffs .pair marimo-text { display: block; }
 
+/* With 3 or 4 columns there is no room for two boxes side by side (a value
+   like -12.5 would be cut off), so each cell's pair stacks: Row's payoff on
+   top, Column's below, still joined. */
+.payoffs:has(thead th:nth-of-type(3)) td { padding-bottom: 12px; }
+.payoffs:has(thead th:nth-of-type(3)) td + td { padding-left: 8px; }
+.payoffs:has(thead th:nth-of-type(3)) .pair { flex-direction: column; max-width: none; }
+.payoffs:has(thead th:nth-of-type(3)) .pair > marimo-ui-element { flex: none; }
+.payoffs:has(thead th:nth-of-type(3)) .pair > :first-child { margin: 0 0 -1px; --rg-corners: 6px 6px 0 0; }
+.payoffs:has(thead th:nth-of-type(3)) .pair > :last-child { --rg-corners: 0 0 6px 6px; }
+
 :host(marimo-text) div.inline-flex,
 :host(marimo-text) div.relative { display: block; width: 100%; }
 :host(marimo-text) input {
@@ -282,20 +303,15 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
   box-shadow: none;
 }
 
-/* A refused Apply: marimo shows read_payoffs' message in a red box above the
-   table. Here it is plain text under the button, where the eye already is. */
-:host(marimo-form) form > div > [class*="shadow-error"] {
-  order: 1;
-  margin: -4px 0 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  white-space: normal;
+/* A refused Apply: read_payoffs' message, under the button, where the eye
+   already is. */
+.game .form-error {
+  margin: 12px 0 0;
   font-weight: 500; font-size: 14px; line-height: 20px; font-family: var(--rg-font);
-  color: var(--rg-text);
+  color: var(--rg-error);
+  text-wrap: pretty;
 }
+.game .form-error:empty { display: none; }
 
 /* ------------------------------------------------------- Apply button */
 
@@ -321,7 +337,7 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
 /* ------------------------------------------------------- chart and δ */
 
 .card.chart { margin: 0; padding: 12px 12px 0; }
-.card.chart.narrow { display: none; }   /* the phone drawing, see the phone rules */
+.published .card.chart.narrow { display: none; }   /* the phone drawing, see the phone rules */
 /* the chart image is drawn inside marimo's mime renderer (a shadow root) */
 :host(marimo-mime-renderer) img {
   display: block;
@@ -338,10 +354,12 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
   align-items: start;
   padding-top: 8px;
 }
+.controls .delta { position: relative; }
 .controls .delta .hint { margin-top: 12px; }
 .controls marimo-ui-element, .controls marimo-dropdown, .controls marimo-slider { display: block; }
 
-/* label on the left, the value on the right of the same line, track below */
+/* the label on the left, the value (printed by the app) on the right of the
+   same line, the track below */
 :host(marimo-slider) .mo-label { position: relative; margin: 0; }
 :host(marimo-slider) label,
 :host(marimo-slider) label * {
@@ -365,10 +383,7 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
   outline: 2px solid var(--rg-primary);
   outline-offset: 3px;
 }
-/* marimo also floats the value above the thumb while it has focus; it repeats
-   the value printed beside the label and covers the chart's legend */
-[data-radix-popper-content-wrapper]:has(> [role="tooltip"]) { display: none; }
-:host(marimo-slider) .text-muted-foreground {   /* the value */
+.controls .delta-value {
   position: absolute;
   top: 0;
   right: 0;
@@ -376,6 +391,12 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
   font-variant-numeric: tabular-nums;
   color: var(--rg-text);
 }
+/* marimo also floats the value above the thumb while the slider is hovered or
+   focused, as 0.6 where the page prints 0.60, over the chart's legend. The
+   tooltip is put at the end of the page, apart from the slider, so this hides
+   only the tooltips shown while the slider is hovered or focused: its own. */
+:root:has(marimo-slider:is(:hover, :focus-within))
+  [data-radix-popper-content-wrapper]:has(> [role="tooltip"]) { display: none; }
 
 /* marimo's "made with marimo" credit (bottom right): kept, in the page's greys */
 [data-testid="watermark"] a {
@@ -472,7 +493,7 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
 @media (max-width: 640px) {
   :root { --rg-pad: 16px; }
   .card.controls { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  #App div:has(> .marimo-cell[data-cell-name]) { padding: 20px 16px 48px; }
+  #App div:has(> .marimo-cell.published[data-cell-name]) { padding: 20px 16px 48px; }
   .masthead h1 { font-size: 22px; line-height: 28px; }
   .masthead p { font-size: 14px; line-height: 20px; }
   .game .pickers { flex-wrap: wrap; }
@@ -483,16 +504,8 @@ div.fixed[class*="top-[25vh]"] { display: none !important; }
   :host(marimo-form) button[type="submit"] { width: 100%; height: 44px; }
   :host(marimo-form) form > div > .flex { justify-content: stretch; }
   :host(marimo-form) form > div > .flex > * { flex: 1; }
-  /* With 3 or 4 columns a phone has no room for two boxes side by side, so
-     each cell's pair stacks: Row's payoff on top, Column's below, still joined. */
-  .payoffs:has(thead th:nth-of-type(3)) td { padding-bottom: 12px; }
-  .payoffs:has(thead th:nth-of-type(3)) td + td { padding-left: 8px; }
-  .payoffs:has(thead th:nth-of-type(3)) .pair { flex-direction: column; max-width: none; }
-  .payoffs:has(thead th:nth-of-type(3)) .pair > marimo-ui-element { flex: none; }
-  .payoffs:has(thead th:nth-of-type(3)) .pair > :first-child { margin: 0 0 -1px; --rg-corners: 6px 6px 0 0; }
-  .payoffs:has(thead th:nth-of-type(3)) .pair > :last-child { --rg-corners: 0 0 6px 6px; }
   .card.chart { padding: 8px 8px 0; }
-  .card.chart.wide { display: none; }
-  .card.chart.narrow { display: block; }
+  .published .card.chart.wide { display: none; }
+  .published .card.chart.narrow { display: block; }
   .readout .figures { gap: 24px; }
 }

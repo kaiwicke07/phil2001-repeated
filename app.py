@@ -10,10 +10,12 @@ the size menus and the payoff form each set it; every cell that reads it runs
 again, so the menus, the form, the chart and the readouts always show the
 same game. Payoffs are typed into ONE form with an "Apply payoffs" button
 (Prof. Smead's fix: one live box per payoff dropped edits typed quickly).
+A second, small piece of state holds the message for a refused Apply.
 
-Layout: style.css places the named cells (game_panel, facts, chart, ...)
-side by side on a laptop and stacks them on a phone, where the narrower
-chart_phone drawing replaces the chart.
+Layout: when the app runs, style.css places the named cells (game_panel,
+facts, chart, ...) side by side on a laptop and stacks them on a phone, where
+the narrower chart_phone drawing replaces the chart. In `marimo edit` the
+cells keep marimo's own layout, one under the other, with both charts shown.
 """
 import marimo
 
@@ -89,14 +91,19 @@ def _(mo, rg):
     # The current game. allow_self_loops lets the control that changed it
     # redraw too, so it shows the game's real values afterwards.
     get_game, set_game = mo.state(rg.EXAMPLES["Prisoner's Dilemma"], allow_self_loops=True)
-    return get_game, set_game
+    # What was wrong with the last Apply (None when nothing is): shown under
+    # the form until the next good Apply, or until the game is swapped.
+    get_problem, set_problem = mo.state(None)
+    return get_game, get_problem, set_game, set_problem
 
 
 @app.cell
 def _(mo):
     # δ has its own cell, apart from everything that changes with the game, so
     # the slider is made once and keeps its value when the game changes.
-    delta = mo.ui.slider(0, 0.99, step=0.01, value=0.60, show_value=True, debounce=True,
+    # (The value is printed by the controls cell, with two decimals like every
+    # other δ on the page; marimo's own would show 0.6.)
+    delta = mo.ui.slider(0, 0.99, step=0.01, value=0.60, show_value=False, debounce=True,
                          full_width=True, label="Discount factor δ")
     return (delta,)
 
@@ -111,27 +118,36 @@ def _():
 
 
 @app.cell
-def _(get_game, mo, rg, set_game):
+def _(get_game, mo, rg, set_game, set_problem):
     _OWN = "Your own game"
     _name = get_game().name
     _known = _name in rg.EXAMPLES
+
+
+    def _pick(name):
+        if name in rg.EXAMPLES:
+            set_problem(None)
+            set_game(rg.EXAMPLES[name])
+
+
     example = mo.ui.dropdown(
         list(rg.EXAMPLES) if _known else [_OWN, *rg.EXAMPLES],
         value=_name if _known else _OWN,
         label="Example",
-        on_change=lambda name: name in rg.EXAMPLES and set_game(rg.EXAMPLES[name]),
+        on_change=_pick,
     )
     return (example,)
 
 
 @app.cell
-def _(get_game, mo, rg, set_game):
+def _(get_game, mo, rg, set_game, set_problem):
     _sizes = [str(k) for k in range(rg.MIN_SIZE, rg.MAX_SIZE + 1)]
     _m, _n = get_game().shape
 
 
     def _resize(m=None, n=None):
         g = get_game()
+        set_problem(None)
         set_game(rg.resize(g, m or g.shape[0], n or g.shape[1]))
 
 
@@ -143,10 +159,11 @@ def _(get_game, mo, rg, set_game):
 
 
 @app.cell
-def _(get_game, mo, np, rg, set_game):
+def _(get_game, mo, np, rg, set_game, set_problem):
     # The payoff form: two text boxes per cell (Row's payoff, then Column's),
-    # all submitted together by "Apply payoffs". A bad entry is refused by
-    # `validate` with read_payoffs' message, so the last good game stays.
+    # all submitted together by "Apply payoffs". A bad entry is refused with
+    # read_payoffs' message (shown by game_panel), the last good game stays,
+    # and the boxes keep what was typed so it can be fixed.
     _g = get_game()
     _m, _n = _g.shape
 
@@ -161,18 +178,15 @@ def _(get_game, mo, np, rg, set_game):
         return rg.read_payoffs(rows, cols, _g.row_names, _g.col_names)
 
 
-    def _problem(values):
-        try:
-            _read(values or {})
-        except (ValueError, KeyError) as err:
-            return str(err)
-        return None
-
-
     def _apply(values):
         if values is None:
             return
-        A, B = _read(values)
+        try:
+            A, B = _read(values)
+        except (ValueError, KeyError) as err:
+            set_problem(str(err))
+            return
+        set_problem(None)
         same = np.array_equal(A, _g.A) and np.array_equal(B, _g.B)
         set_game(rg.make_game(A, B, _g.row_names, _g.col_names, _g.name if same else ""))
 
@@ -189,8 +203,7 @@ def _(get_game, mo, np, rg, set_game):
         f'<table class="payoffs"><thead><tr><td></td>{_head}</tr></thead>'
         f"<tbody>{_body}</tbody></table>"
     ).batch(**_boxes).form(
-        submit_button_label="Apply payoffs", bordered=False,
-        validate=_problem, on_change=_apply)
+        submit_button_label="Apply payoffs", bordered=False, on_change=_apply)
     return (payoff_form,)
 
 
@@ -201,7 +214,13 @@ def _(get_game, rg):
 
 
 @app.cell
-def game_panel(cols, example, mo, payoff_form, rows):
+def game_panel(cols, example, get_problem, mo, payoff_form, rows):
+    # A refused Apply's message, under the button. (role="alert": a screen
+    # reader reads it out when it appears; the message can quote what was
+    # typed, so it is escaped.)
+    import html as _html
+
+    _error = f'<p class="form-error" role="alert">{_html.escape(get_problem() or "")}</p>'
     mo.Html(
         f"""
         <section class="card game" aria-label="Game">
@@ -209,6 +228,7 @@ def game_panel(cols, example, mo, payoff_form, rows):
           <div class="pickers">{example}{rows}{cols}</div>
           <p class="hint">Each cell holds Row's payoff, then Column's.</p>
           {payoff_form}
+          {_error}
         </section>
         """
     )
@@ -272,7 +292,8 @@ def chart(an, cell, delta, mo, plots):
 @app.cell
 def chart_phone(an, cell, delta, mo, plots):
     # The same chart drawn narrower, so its text stays readable on a phone.
-    # style.css shows this one on small screens and the one above elsewhere.
+    # When the app runs, style.css shows this one on small screens and the
+    # one above elsewhere.
     _fig = plots.payoff_chart(an, delta.value, cell.value, compact=True)
     mo.Html(f'<figure class="card chart narrow" aria-label="Payoff chart">{mo.as_html(_fig)}</figure>')
     return
@@ -296,6 +317,7 @@ def controls(delta, get_game, mo, picked, rg):
         f"""
         <div class="card controls">
           <div class="delta">{delta}
+            <span class="delta-value" aria-hidden="true">{delta.value:.2f}</span>
             <p class="hint">How much each later round counts, compared with this one.</p>
           </div>
           <div class="cellpick">{cell}</div>
@@ -313,7 +335,7 @@ def readout(an, cell, delta, mo, rg):
     _label = rg.cell_label(_g, _i, _j)
     _on = rg.sustainable(_s, delta.value)
     if _s.delta is None:
-        _need = "<dd class='none'>None</dd>"
+        _need = "<dd class='none'>Never</dd>"
         _why = "It can't be sustained by going back to a one-shot equilibrium."
     elif _s.delta <= 1e-9:
         _need = "<dd class='figure'>0</dd>"
