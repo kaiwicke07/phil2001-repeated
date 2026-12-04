@@ -35,6 +35,7 @@ NOT_SUSTAINED = "#8c8980"  # hollow ring
 EQUILIBRIUM = INK          # open diamond: shape, not a second hue, sets it apart
 
 FIG_SIZE = (6.6, 5.6)
+FIG_SIZE_COMPACT = (3.8, 4.4)   # phone screens: about 1:1 with the screen, so the text stays readable
 DPI = 110
 
 # The page's typeface (Geist, SIL Open Font License, files in fonts/), with
@@ -190,16 +191,19 @@ def _limits(values, frac):
     return lo - frac * span, hi + frac * span
 
 
-def payoff_chart(an, delta, chosen):
+def payoff_chart(an, delta, chosen, compact=False):
     """The payoff picture for an Analysis, with cells sustained at delta filled
-    in and the chosen (i, j) cell ringed."""
+    in and the chosen (i, j) cell ringed. compact=True draws the same chart
+    narrower, for a phone screen: the text keeps its size, so it is larger
+    next to the plot, and the legend takes two columns."""
     with matplotlib.rc_context({"font.family": FONT, "axes.unicode_minus": True}):
-        return _chart(an, delta, chosen)
+        return _chart(an, delta, chosen, compact)
 
 
-def _chart(an, delta, chosen):
+def _chart(an, delta, chosen, compact):
     g = an.game
-    fig = Figure(figsize=FIG_SIZE, dpi=DPI, facecolor=SURFACE, layout="constrained")
+    fig = Figure(figsize=FIG_SIZE_COMPACT if compact else FIG_SIZE, dpi=DPI, facecolor=SURFACE,
+                 layout="constrained")
     FigureCanvasAgg(fig)
     ax = fig.add_subplot()
     ax.set_facecolor(SURFACE)
@@ -222,7 +226,7 @@ def _chart(an, delta, chosen):
     ax.set_xlim(*_limits(xs, 0.16))
     ax.set_ylim(*_limits(ys, 0.14))
     for axis, vals in ((ax.xaxis, xs), (ax.yaxis, ys)):
-        axis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+        axis.set_major_locator(MaxNLocator(nbins=5 if compact else 6, steps=[1, 2, 2.5, 5, 10]))
         axis.set_major_formatter(_tick_formatter(max(abs(v) for v in vals)))
 
     # feasible set
@@ -287,8 +291,8 @@ def _chart(an, delta, chosen):
                markeredgecolor=INK, markeredgewidth=1.5, label="Chosen cell"),
         Line2D([], [], color=INK_2, linewidth=1.1, linestyle=(0, (4, 3)), label="Minimax value"),
     ]
-    fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False,
-               fontsize=9, labelcolor=INK_2, handletextpad=0.6, columnspacing=1.6)
+    fig.legend(handles=handles, loc="outside lower center", ncol=2 if compact else 3, frameon=False,
+               fontsize=9, labelcolor=INK_2, handletextpad=0.6, columnspacing=1.2 if compact else 1.6)
 
     # labels last, once the layout has settled
     fig.canvas.draw()

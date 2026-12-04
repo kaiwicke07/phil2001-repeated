@@ -363,6 +363,29 @@ def plot_checks():
         drew &= isinstance(fig, matplotlib.figure.Figure)
         plt.close(fig)
     ok &= check("30 seeded random 4x4 games draw", drew)
+
+    def legend_columns(fig):
+        fig.canvas.draw()
+        return len({round(t.get_window_extent().x0) for t in fig.legends[0].get_texts()})
+    full = plots.payoff_chart(rg.analyze(PD), 0.6, (0, 0))
+    phone = plots.payoff_chart(rg.analyze(PD), 0.6, (0, 0), compact=True)
+    ok &= check("phone chart: narrower than the full chart, legend in 2 columns (full chart: 3)",
+                phone.get_figwidth() < full.get_figwidth() and legend_columns(phone) == 2
+                and legend_columns(full) == 3)
+    ok &= check("phone chart: same text size as the full chart",
+                [t.get_fontsize() for t in phone.legends[0].get_texts()]
+                == [t.get_fontsize() for t in full.legends[0].get_texts()])
+    plt.close(full)
+    plt.close(phone)
+    drew = True
+    for g in [MP, zeros3] + [rg.make_game(rng.integers(-9, 10, (4, 4)), rng.integers(-9, 10, (4, 4)))
+                             for _ in range(10)]:
+        m, n = g.shape
+        fig = plots.payoff_chart(rg.analyze(g), float(rng.uniform(0, 0.99)),
+                                 (int(rng.integers(m)), int(rng.integers(n))), compact=True)
+        drew &= isinstance(fig, matplotlib.figure.Figure)
+        plt.close(fig)
+    ok &= check("phone chart draws: Matching Pennies, 3x3 zeros, 10 seeded random 4x4 games", drew)
     big = rg.make_game(1e6 * PD.A, -1e6 * PD.B)
     fig = plots.payoff_chart(rg.analyze(big), 0.6, (0, 0))
     ok &= check("huge and negative payoffs draw", isinstance(fig, matplotlib.figure.Figure))
