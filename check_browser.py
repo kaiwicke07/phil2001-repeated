@@ -16,7 +16,6 @@ import argparse
 import functools
 import http.server
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -87,13 +86,13 @@ def run_checks(url):
         try:
             page.wait_for_selector('[data-cell-name="chart"] img', state="attached", timeout=BOOT_MS)
             page.get_by_text("Smallest δ").first.wait_for(timeout=BOOT_MS)
-            loaded = True
-        except Exception:
-            loaded = False
+            loaded, why = True, ""
+        except Exception as err:
+            loaded, why = False, f"{type(err).__name__}: {str(err).splitlines()[0]}"
         page.wait_for_timeout(1500)       # let any late console messages arrive
 
-        ok = check("the chart appears", loaded and page.locator('[data-cell-name="chart"] img').count() > 0)
-        ok &= check('the text "Smallest δ" appears', loaded)
+        ok = check("the chart appears", loaded and page.locator('[data-cell-name="chart"] img').count() > 0, why)
+        ok &= check('the text "Smallest δ" appears', loaded, why)
         ok &= check("no console errors, tracebacks or ModuleNotFoundError",
                     not problems, " | ".join(problems[:3])[:300])
         ok &= check("the three Geist font files are served",
@@ -102,7 +101,7 @@ def run_checks(url):
             font = page.evaluate("() => getComputedStyle(document.body).fontFamily")
             ok &= check("the page body's font is Geist", "Geist" in font, font)
         else:
-            ok &= check("the page body's font is Geist", False, "page never finished loading")
+            ok &= check("the page body's font is Geist", False, why or "page never finished loading")
         browser.close()
     return ok
 
@@ -128,6 +127,7 @@ def main():
     finally:
         if server:
             server.shutdown()
+            server.server_close()
     print("\n" + ("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED"))
     return 0 if ok else 1
 
