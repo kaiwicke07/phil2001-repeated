@@ -159,10 +159,16 @@ def resize(g, m, n):
 
 
 def _scale(g):
-    """The largest payoff size (1 when every payoff is 0), used to make
-    tolerances scale-free: a game and the same game times 1e-10 or 1e10
-    get the same answers."""
-    return max(float(np.abs(g.A).max()), float(np.abs(g.B).max())) or 1.0
+    """What tolerances are measured against: the spread of the payoffs (largest
+    minus smallest, for the player whose payoffs spread most), so a game, the
+    same game times 1e-10 or 1e10, and the same game plus 1e10 all get the same
+    answers. (Using the largest payoff size instead made the PD + 1e10 read
+    (C, C) as needing delta 0.) It never drops below 1e-5 of the largest payoff
+    size, which stays well above float rounding at that size; 1 when every
+    payoff is equal."""
+    spread = max(float(np.ptp(g.A)), float(np.ptp(g.B)))
+    size = max(float(np.abs(g.A).max()), float(np.abs(g.B).max()))
+    return max(spread, 1e-5 * size) or 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -185,21 +191,25 @@ def feasible_set(g):
     single point) and all points on one line (a segment, e.g. Matching Pennies,
     whose four cells sit on just two points).
 
-    The work is done on the points divided by the largest payoff size, so
-    they lie in [-1, 1] and one tolerance fits every game, huge or tiny; the
-    vertices are scaled back at the end."""
-    size = _scale(g)
-    pts = np.column_stack([g.A.ravel(), g.B.ravel()]) / size
+    The work is done on the points shifted so the smallest payoffs sit at 0
+    and divided by the payoff spread, so they lie in [0, 1] and one tolerance
+    fits every game, huge, tiny or offset by 1e10; the vertices are mapped
+    back at the end."""
+    raw = np.column_stack([g.A.ravel(), g.B.ravel()])
+    origin = raw.min(axis=0)
+    size = float(np.ptp(raw, axis=0).max()) or 1.0   # the spread alone: same points, same answer, any offset
+    pts = (raw - origin) / size
     uniq = np.unique(np.round(pts / 1e-9) * 1e-9, axis=0)
+    back = lambda P: origin + P * size        # noqa: E731
     if len(uniq) == 1:
-        return FeasibleSet("point", uniq * size)
+        return FeasibleSet("point", back(uniq))
     centered = uniq - uniq.mean(axis=0)
     _, sing, vt = np.linalg.svd(centered, full_matrices=False)
     if len(sing) < 2 or sing[1] <= 1e-9 * sing[0]:   # (sing[0] > 0: the points differ)
         t = centered @ vt[0]                 # position along the line
-        return FeasibleSet("segment", uniq[[int(np.argmin(t)), int(np.argmax(t))]] * size)
+        return FeasibleSet("segment", back(uniq[[int(np.argmin(t)), int(np.argmax(t))]]))
     hull = ConvexHull(uniq)
-    return FeasibleSet("polygon", uniq[hull.vertices] * size)
+    return FeasibleSet("polygon", back(uniq[hull.vertices]))
 
 
 # ---------------------------------------------------------------------------
@@ -347,7 +357,10 @@ def nash_equilibria(g, tol=1e-9):
                 p, q = np.eye(m)[int(np.argmax(p))], np.eye(n)[int(np.argmax(q))]
             key = tuple(np.round(np.r_[p, q], 9))
             if key not in eqs:
-                eqs[key] = Equilibrium(p, q, float(p @ g.A @ q), float(p @ g.B @ q), bool(pure))
+                a0, b0 = float(g.A.min()), float(g.B.min())   # measured from the smallest payoff, so a
+                # huge common offset (PD + 1e10) adds no rounding error to a mixed equilibrium's payoff
+                eqs[key] = Equilibrium(p, q, a0 + float(p @ (g.A - a0) @ q), b0 + float(p @ (g.B - b0) @ q),
+                                       bool(pure))
 
     def order(e):
         if e.pure:                           # pure ones first, row by row
@@ -361,7 +374,8 @@ def is_nash(g, p, q, tol=1e-9):
     """True if neither player can gain more than tol by switching to a pure strategy."""
     t = tol * _scale(g)
     p, q = np.asarray(p, float), np.asarray(q, float)
-    return bool((g.A @ q).max() <= p @ g.A @ q + t and (p @ g.B).max() <= p @ g.B @ q + t)
+    A, B = g.A - g.A.min(), g.B - g.B.min()   # measured from the smallest payoff (offset-proof)
+    return bool((A @ q).max() <= p @ A @ q + t and (p @ B).max() <= p @ B @ q + t)
 
 
 def has_continuum(g, eqs, tol=1e-9):

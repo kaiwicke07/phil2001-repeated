@@ -354,6 +354,29 @@ def sustain_checks():
     ok &= check("rescaling and shifting payoffs (x1e4 - 500, and x1e-10) leaves equilibria, the feasible set's "
                 "shape and every delta unchanged", same)
 
+    # a huge common offset (Smead's PD + 1e9 / + 1e10 case): tolerances follow the
+    # payoff spread, not the payoff size, so nothing changes
+    rng = np.random.default_rng(17)
+    games = [PD, STAG_HUNT, MP, BAND_GAME] + [_random_game(rng) for _ in range(40)]
+    same = True
+    for g in games:
+        a1 = rg.analyze(g)
+        for off in (1e9, 1e10):
+            a2 = rg.analyze(rg.make_game(g.A + off, g.B + off))
+            same &= [_eq_key(x.p, x.q) for x in a1.equilibria] == [_eq_key(x.p, x.q) for x in a2.equilibria]
+            same &= (a1.feasible.kind == a2.feasible.kind
+                     and len(a1.feasible.vertices) == len(a2.feasible.vertices)
+                     and a1.continuum == a2.continuum
+                     and approx(a1.mm_row.value, a2.mm_row.value - off, 1e-6)
+                     and approx(a1.mm_col.value, a2.mm_col.value - off, 1e-6))
+            for cell in a1.sustain:
+                s1, s2 = a1.sustain[cell], a2.sustain[cell]
+                same &= (s1.delta is None) == (s2.delta is None) and len(s1.bands) == len(s2.bands)
+                same &= all(approx([l1, h1], [l2, h2], 1e-6)
+                            for (l1, h1, _), (l2, h2, _) in zip(s1.bands, s2.bands))
+    ok &= check("adding 1e9 or 1e10 to every payoff (PD, Stag Hunt, Matching Pennies, the band game, 40 random) "
+                "changes no equilibrium, feasible-set shape, minimax value or delta band", same)
+
     # the definition, on seeded random games: at every delta checked, the app says
     # "sustained" exactly when some one-shot equilibrium works as the threat. The
     # deltas checked are 0, 0.001, ..., 0.999 plus each band's ends and points just
