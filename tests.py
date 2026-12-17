@@ -227,17 +227,22 @@ def _holds(g, i, j, e, delta, tol=1e-9):
     return True
 
 
-def _works_from(g, i, j, e, delta):
-    """Holds at delta and at every higher delta. Each condition is linear in
-    delta, so the deltas where it holds form an interval: checking both ends
-    covers it."""
-    return _holds(g, i, j, e, delta) and _holds(g, i, j, e, 0.999999)
+def _sustained_by_definition(g, i, j, eqs, delta):
+    """Some one-shot equilibrium works as the threat at this delta."""
+    return any(_holds(g, i, j, e, delta) for e in eqs)
 
 
-# Row gains by switching from (0, 0); Column doesn't, but Column likes the only
-# equilibrium (1, 1) better than the cell (5 > 2), so for delta >= 1/4 Column
-# switches on purpose to set it off. Cell (0, 0) can't be sustained at any delta.
+# Row gains by switching from (0, 0) unless delta >= 1/2; Column doesn't gain,
+# but Column likes the only equilibrium (1, 1) better than the cell (5 > 2), so
+# above delta = 1/4 Column switches on purpose to set it off. The two ranges
+# don't overlap, so cell (0, 0) can't be sustained at any delta.
 PREFERS_THREAT = rg.make_game([[2, 0], [3, 1]], [[2, 1], [0, 5]])
+
+# Smead's example (email 2026-12-09): cell (0, 0) holds only in a band,
+# 1/2 <= delta <= 2/3. Column needs delta >= 1/2 not to switch to 3; Row likes
+# the only equilibrium (1, 1), which pays Row 3, better than the cell's 2, so
+# above 2/3 Row deviates on purpose to set the threat off.
+BAND_GAME = rg.make_game([[2, 0], [0, 3]], [[2, 3], [0, 1]])
 
 
 def sustain_checks():
@@ -275,8 +280,24 @@ def sustain_checks():
                 and approx(tiny.mm_row.value / 1e-10, 1) and approx(tiny.mm_col.value / 1e-10, 1)
                 and len(tiny.equilibria) == 1 and not tiny.continuum)
     pt = rg.analyze(PREFERS_THREAT).sustain
-    ok &= check("a threat the other player likes better than the cell is no threat: never sustained",
+    ok &= check("a threat the other player likes better than the cell: here its range and Row's "
+                "don't overlap, so never sustained",
                 pt[(0, 0)].delta is None and pt[(1, 1)].delta == 0)
+    bg = rg.analyze(BAND_GAME).sustain[(0, 0)]
+    ok &= check("CHECK Smead's band game: cell (0, 0) is sustained exactly for 1/2 <= delta <= 2/3",
+                bg.delta is not None and approx(bg.delta, .5) and rg.capped(bg)
+                and len(bg.bands) == 1 and approx(bg.bands[0][1], 2 / 3)
+                and all(rg.sustainable(bg, d) for d in (.5, .55, .6, .66, 2 / 3))
+                and not any(rg.sustainable(bg, d) for d in (0, .49, .67, .8, .99)))
+    ok &= check("Smead's band game: readout text '1/2 (0.50) to 2/3 (0.667)'",
+                rg.band_text(bg) == "1/2 (0.50) to 2/3 (0.667)")
+    pd_cc = rg.analyze(PD).sustain[(0, 0)]
+    ok &= check("PD: (C, C) is not capped (sustained for every delta from 1/2 up)",
+                not rg.capped(pd_cc) and rg.band_text(pd_cc) == "from 1/2 (0.50) up")
+    ok &= check("format_delta_upper rounds down: 2/3 (0.667), 3/4 (0.75), 0.3719 as 0.37, 1/3 (0.33), 0.3786 as 0.378",
+                rg.format_delta_upper(2 / 3) == "2/3 (0.667)" and rg.format_delta_upper(.75) == "3/4 (0.75)"
+                and rg.format_delta_upper(0.3719) == "0.37" and rg.format_delta_upper(1 / 3) == "1/3 (0.33)"
+                and rg.format_delta_upper(0.3786) == "0.378")
     ok &= check("format_delta: 0, 1/2 (0.50), 2/3 (0.67), 1/3 (0.333), 0.504, 0.3713 as 0.372, 0.996",
                 rg.format_delta(0) == "0" and rg.format_delta(.5) == "1/2 (0.50)"
                 and rg.format_delta(2 / 3) == "2/3 (0.67)" and rg.format_delta(1 / 3) == "1/3 (0.333)"
@@ -305,6 +326,17 @@ def sustain_checks():
     for x in wrong[:6]:
         print(f"       {x!r} shows as {rg.format_delta(x)}")
 
+    # The same for the top of a band: at every stop the cell is sustained
+    # (below the top) exactly when the stop is at most the decimal shown.
+    def shown_upper(x):
+        return float(rg.format_delta_upper(x).split("(")[-1].rstrip(")"))
+    wrong = [x for x in values
+             if any(rg.sustainable(rg.Sustain(0.0, None, ((0.0, x, None),)), s) != (s <= shown_upper(x) + 1e-9)
+                    for s in stops)]
+    ok &= check(f"the top of a band shown agrees with the slider at every stop: {len(values)} values", not wrong)
+    for x in wrong[:6]:
+        print(f"       {x!r} shows as {rg.format_delta_upper(x)}")
+
     # scale and sign (Review Focus 3): A -> 1e4*A - 500, or A -> 1e-10*A, changes nothing
     rng = np.random.default_rng(11)
     games = [PD, STAG_HUNT] + [_random_game(rng) for _ in range(50)]
@@ -322,20 +354,33 @@ def sustain_checks():
     ok &= check("rescaling and shifting payoffs (x1e4 - 500, and x1e-10) leaves equilibria, the feasible set's "
                 "shape and every delta unchanged", same)
 
-    # the definition, on seeded random games: from delta* up the threat works; from just below, none does
+    # the definition, on seeded random games: at every delta checked, the app says
+    # "sustained" exactly when some one-shot equilibrium works as the threat. The
+    # deltas checked are 0, 0.001, ..., 0.999 plus each band's ends and points just
+    # outside them, so a band that should stop below 1 can't slip through.
     rng = np.random.default_rng(5)
-    defn = True
-    for _ in range(100):
+    defn, cells, capped_cells, bad = True, 0, 0, []
+    grid = [k / 1000 for k in range(1000)]
+    for _ in range(300):
         g = _random_game(rng)
         an = rg.analyze(g)
         for (i, j), s in an.sustain.items():
-            if s.delta is None:
-                defn &= not any(_holds(g, i, j, e, 0.999999) for e in an.equilibria)
-            else:
-                defn &= _works_from(g, i, j, s.threat, s.delta)
+            cells += 1
+            capped_cells += rg.capped(s)
+            ends = [x for lo, hi, _ in s.bands for x in (lo, hi, lo - 1e-4, hi + 1e-4) if 0 <= x < 1]
+            for d in grid + ends:
+                if rg.sustainable(s, d) != _sustained_by_definition(g, i, j, an.equilibria, d):
+                    defn = False
+                    bad.append((g, (i, j), d))
+                    break
+            if s.delta is not None:                  # delta is the smallest delta that works
+                defn &= _sustained_by_definition(g, i, j, an.equilibria, s.delta)
                 if s.delta > 1e-3:
-                    defn &= not any(_works_from(g, i, j, e, s.delta - 1e-3) for e in an.equilibria)
-    ok &= check("100 seeded random games: every delta is where the cell starts being sustained for good", defn)
+                    defn &= not _sustained_by_definition(g, i, j, an.equilibria, s.delta - 1e-3)
+    ok &= check(f"300 seeded random games ({cells} cells, {capped_cells} only in a band): sustained "
+                "exactly where the definition says, at 1000+ deltas each", defn)
+    for g, cell, d in bad[:3]:
+        print(f"       A={g.A.tolist()} B={g.B.tolist()} cell {cell} at delta {d}")
 
     try:                                     # optional cross-check, test-only package
         import quantecon as qe

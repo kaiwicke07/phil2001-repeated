@@ -351,6 +351,23 @@ def readout(an, cell, delta, mo, rg):
                 "That is the threat that holds it.")
         if _s.delta > delta.stop + 1e-9:    # sustained, but only above the slider's top
             _why += f" The slider stops at {delta.stop:.2f}, below this δ."
+        if rg.capped(_s):                   # it stops holding again below delta = 1
+            _hi, _e = _s.bands[0][1], _s.bands[0][2]
+            _fans = [(_who, _get) for _who, _get, _has in (("Row", _e.u1, _g.A[_i, _j]),
+                                                         ("Column", _e.u2, _g.B[_i, _j]))
+                     if _get > _has + 1e-9 * max(1.0, abs(_has))]
+            if len(_s.bands) == 1 and _fans:
+                _who, _get = _fans[0]
+                _pays = rg.format_number(_g.A[_i, _j] if _who == "Row" else _g.B[_i, _j])
+                _why += (f" It only holds up to δ = {rg.format_delta_upper(_hi)}. Above that, {_who} "
+                         f"would rather deviate on purpose to set off the threat: going back to "
+                         f"{_threat} pays {_who} {rg.format_number(_get)}, more than the cell's {_pays}.")
+            else:
+                _why += f" It holds for δ {rg.band_text(_s)}."
+    _top = ""                               # a "Largest δ" figure when the cell stops holding below 1
+    if rg.capped(_s):
+        _top = (f"<div><dt>Largest δ</dt><dd class='figure'>"
+                f"{rg.format_delta_upper(_s.bands[-1][1])}</dd></div>")
     _status = (f"<span class='status'><span class='mark {'on' if _on else 'off'}'></span>"
                f"{'Sustained' if _on else 'Not sustained'}</span>")
     mo.Html(
@@ -359,6 +376,7 @@ def readout(an, cell, delta, mo, rg):
           <p class="lead">{_label} pays Row {rg.format_number(_g.A[_i, _j])} and Column {rg.format_number(_g.B[_i, _j])}.</p>
           <dl class="figures">
             <div><dt>Smallest δ that sustains it</dt>{_need}</div>
+            {_top}
             <div><dt>At δ = {delta.value:.2f}</dt><dd>{_status}</dd></div>
           </dl>
           <p>{_why}</p>

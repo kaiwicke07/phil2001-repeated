@@ -10,8 +10,9 @@ shows about playing that game over and over:
   * each player's minimax value (the lowest payoff the other player can hold
     them to, using mixed strategies),
   * the one-shot Nash equilibria,
-  * for each cell, the smallest discount factor delta at which the cell can be
-    sustained by the threat of going back to a one-shot equilibrium forever.
+  * for each cell, every discount factor delta at which the cell can be
+    sustained by the threat of going back to a one-shot equilibrium forever
+    (usually "from the smallest delta up", but some cells hold only in a band).
 
 Read this file first; app.py only wires controls to these functions and
 plots.py only draws. tests.py checks every function against known results.
@@ -398,53 +399,109 @@ def describe_eq(g, e):
 # Smallest sustaining delta (Nash reversion, "grim trigger")
 # ---------------------------------------------------------------------------
 
-def delta_threshold(g, i, j, e, tol=1e-9):
-    """The smallest delta at which cell (i, j) is sustained by the threat of
-    playing the one-shot equilibrium e forever after anyone deviates.
+def _player_band(cell, dev, threat, t, tol):
+    """The deltas at which one player would rather stay in the cell than deviate.
 
-    With average payoffs, staying is worth A[i, j]; the best deviation is worth
-    (1 - delta) * d1 + delta * e1, where d1 is Row's best one-shot payoff
-    against column j. Staying is at least as good when
-        delta >= (d1 - A[i, j]) / (d1 - e1).
-    Same for Column. Returns None when the threat doesn't work: a player
-    gains by deviating and e pays them at least the cell, or a player likes e
-    better than the cell at all (then, once delta is high enough, they switch
-    on purpose to set the threat off, so the cell fails for every high delta)."""
+    With average payoffs, staying is worth `cell` every round. The best
+    deviation pays `dev` today (the player's best payoff from switching
+    strategy, the cell itself left out), then the threat `threat` forever:
+    (1 - delta) * dev + delta * threat. Staying is at least as good when
+        cell - dev >= delta * (threat - dev).
+    That is linear in delta, so the answer is one interval (lo, hi) inside
+    [0, 1), with hi = 1 meaning "every delta below 1", or None if empty:
+      threat < dev: a lower end, delta >= (dev - cell) / (dev - threat)
+      threat > dev: an upper end, delta <= (cell - dev) / (threat - dev).
+        Here the player likes the threat better than their best deviation,
+        so once delta is high enough they deviate ON PURPOSE to set it off.
+      threat = dev: every delta if the cell is at least dev, else none."""
+    if dev is None:                            # one strategy: nothing to deviate to
+        return 0.0, 1.0
+    if threat < dev - t:
+        lo = float((dev - cell) / (dev - threat))
+        return (max(lo, 0.0), 1.0) if lo < 1 - tol else None
+    if threat > dev + t:
+        hi = float((cell - dev) / (threat - dev))
+        return (0.0, min(hi, 1.0)) if hi >= -tol else None
+    return (0.0, 1.0) if cell >= dev - t else None
+
+
+def delta_band(g, i, j, e, tol=1e-9):
+    """The deltas at which cell (i, j) is sustained by the threat of playing the
+    one-shot equilibrium e forever after anyone deviates: an interval (lo, hi),
+    lo <= delta <= hi, with hi = 1 meaning "for every delta from lo up", or None.
+
+    Both players' intervals must hold, so it is their overlap. A cell can hold
+    in a band only, when a player likes e better than the cell: e.g. Smead's
+    A = [[2, 0], [0, 3]], B = [[2, 3], [0, 1]], cell (0, 0) holds for
+    1/2 <= delta <= 2/3 (Column needs delta >= 1/2 not to switch; above 2/3
+    Row would rather switch to set off the threat, which pays Row 3)."""
     t = tol * _scale(g)
-    needed = []
-    for cell, best, threat in ((g.A[i, j], g.A[:, j].max(), e.u1),
-                               (g.B[i, j], g.B[i, :].max(), e.u2)):
-        if best <= cell + t:          # no deviation gains anything today
-            if threat > cell + t:     # ...but they'd rather have the threat
-                return None
-            needed.append(0.0)
-        elif threat >= cell - t:      # deviating gains and the threat doesn't hurt
+    m, n = g.shape
+    row_dev = max(g.A[k, j] for k in range(m) if k != i) if m > 1 else None
+    col_dev = max(g.B[i, k] for k in range(n) if k != j) if n > 1 else None
+    lo, hi = 0.0, 1.0
+    for cell, dev, threat in ((g.A[i, j], row_dev, e.u1), (g.B[i, j], col_dev, e.u2)):
+        band = _player_band(cell, dev, threat, t, tol)
+        if band is None:
             return None
-        else:
-            needed.append(float((best - cell) / (best - threat)))
-    d = max(needed)
-    return None if d >= 1 - tol else d
+        lo, hi = max(lo, band[0]), min(hi, band[1])
+    if lo > hi + tol or lo >= 1 - tol:
+        return None
+    return lo, max(hi, lo)
+
+
+def delta_threshold(g, i, j, e, tol=1e-9):
+    """The smallest delta at which threat e sustains cell (i, j), or None."""
+    band = delta_band(g, i, j, e, tol)
+    return None if band is None else band[0]
 
 
 @dataclass(frozen=True)
 class Sustain:
-    delta: float | None          # None: no one-shot equilibrium works as a threat
-    threat: "Equilibrium | None"  # the equilibrium that gives the smallest delta
+    delta: float | None          # smallest delta that sustains the cell; None: never
+    threat: "Equilibrium | None"  # the equilibrium that sustains it from that delta
+    bands: tuple = ()            # ((lo, hi, threat), ...): sustained for lo <= delta <= hi
+                                 # (hi = 1: every delta from lo up), merged, in order
 
 
-def smallest_delta(g, i, j, eqs):
-    """Smallest delta over all one-shot equilibria; ties go to the earlier one."""
-    best = Sustain(None, None)
+def smallest_delta(g, i, j, eqs, tol=1e-9):
+    """Every delta at which some one-shot equilibrium sustains the cell.
+
+    Each threat gives one interval; the cell is sustained wherever any of them
+    holds, so the result is their union, merged into separate bands. delta is
+    the bottom of the lowest band and threat the equilibrium that gives it
+    (ties go to the earlier one)."""
+    found = []
     for e in eqs:
-        d = delta_threshold(g, i, j, e)
-        if d is not None and (best.delta is None or d < best.delta):
-            best = Sustain(d, e)
-    return best
+        band = delta_band(g, i, j, e, tol)
+        if band is not None:
+            found.append((band[0], band[1], e))
+    if not found:
+        return Sustain(None, None, ())
+    found.sort(key=lambda b: b[0])          # stable: ties keep the earlier equilibrium
+    merged = [list(found[0])]
+    for lo, hi, e in found[1:]:
+        if lo <= merged[-1][1] + tol:        # overlaps or touches the last band
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi, e])
+    bands = tuple((lo, hi, e) for lo, hi, e in merged)
+    return Sustain(bands[0][0], bands[0][2], bands)
 
 
 def sustainable(s, delta, tol=1e-9):
-    """Weak inequality: sustained exactly when delta >= delta*."""
-    return s.delta is not None and delta >= s.delta - tol
+    """Sustained at delta: delta lies in one of the bands (weak inequalities).
+    A Sustain built with no bands means 'from s.delta up'."""
+    if s.delta is None:
+        return False
+    if not s.bands:
+        return delta >= s.delta - tol
+    return any(lo - tol <= delta <= hi + tol for lo, hi, _ in s.bands)
+
+
+def capped(s, tol=1e-9):
+    """True if the cell stops being sustained somewhere below delta = 1."""
+    return s.delta is not None and bool(s.bands) and s.bands[-1][1] < 1 - tol
 
 
 def nice_fraction(x, max_den=12, tol=1e-9):
@@ -496,6 +553,39 @@ def format_delta(x):
             up = math.ceil(x * 10**places - 1e-6) / 10**places
         dec = f"{up:.{places}f}"
     return f"{fraction} ({dec})" if fraction else dec
+
+
+def format_delta_upper(x):
+    """The top of a band, shown so the slider agrees with it: the mirror of
+    format_delta. Two decimals only when exact or rounding DOWN (3/4 as 0.75),
+    a simple fraction off the grid gets three (2/3 as 0.667, still between
+    0.66 and 0.67), anything else is rounded DOWN at three places."""
+    f = nice_fraction(x)
+    fraction = f if f and "/" in f else None
+    if round(x, 2) <= x + 1e-9:              # exact at two places, or rounds down
+        dec = f"{x:.2f}"
+    elif fraction:
+        dec = f"{x:.3f}"
+    else:
+        places = 3
+        down = math.floor(x * 10**places + 1e-6) / 10**places
+        while down <= 0 and places < 9:
+            places += 1
+            down = math.floor(x * 10**places + 1e-6) / 10**places
+        dec = f"{down:.{places}f}"
+    return f"{fraction} ({dec})" if fraction else dec
+
+
+def band_text(s):
+    """The deltas where the cell is sustained, in words: '1/2 (0.50) to
+    2/3 (0.667)', or 'from 0.3 up'; bands joined by 'or'."""
+    parts = []
+    for lo, hi, _ in s.bands:
+        if hi >= 1 - 1e-9:
+            parts.append(f"from {format_delta(lo)} up")
+        else:
+            parts.append(f"{format_delta(lo)} to {format_delta_upper(hi)}")
+    return " or ".join(parts)
 
 
 # ---------------------------------------------------------------------------
